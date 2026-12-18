@@ -67,13 +67,37 @@ func (a *App) LancerSynchro(id string) error {
 	if !ok {
 		return errors.New("compte inconnu")
 	}
-	mdp, err := secrets.Lire(secrets.Cle{ID: id, Adresse: c.Adresse})
-	if err != nil {
-		return err
+	// Gmail : « Tous les messages », par mot de passe d'application.
+	// Outlook : dossier par dossier, par jeton OAuth (demande a chaque
+	// connexion, voir lectureMicrosoft). IMAP generique : dossier par
+	// dossier, par mot de passe, sur le serveur du compte (lectureIMAP).
+	// Chaque secret ne part que vers le serveur de son fournisseur : un
+	// fournisseur inconnu n'est jamais traite comme un Gmail.
+	var l lecture
+	switch c.Fournisseur() {
+	case comptes.FournisseurMicrosoft:
+		l = a.lectureMicrosoft(*c)
+	case comptes.FournisseurIMAP:
+		l = a.lectureIMAP(*c)
+	case comptes.FournisseurGmail:
+		mdp, err := secrets.Lire(secrets.Cle{ID: id, Adresse: c.Adresse})
+		if err != nil {
+			return err
+		}
+		l = a.lectureGmail(c.Adresse, mdp)
+	default:
+		return errors.New("fournisseur de messagerie inconnu")
 	}
 	a.mu.Lock()
-	if _, ok := a.synchros[id]; ok {
+	if s, ok := a.synchros[id]; ok {
+		derniere := s.derniere
 		a.mu.Unlock()
+		// Deja en cours : l'ecran qui vient de s'ouvrir (page rechargee,
+		// autre appareil dans la version web) recoit l'avancement sans
+		// attendre le lot suivant.
+		if derniere != nil {
+			a.emettre(EvProgression, *derniere)
+		}
 		return nil
 	}
 	// Revu sous verrou : une suppression a pu commencer (ou finir) pendant la
@@ -93,9 +117,27 @@ func (a *App) LancerSynchro(id string) error {
 	a.synchros[id] = s
 	a.mu.Unlock()
 
-	adresse := c.Adresse
-	go a.synchroniser(ctx, s, id, adresse, mdp)
+	go a.synchroniser(ctx, s, id, l)
 	return nil
+}
+
+// lecture : la synchro propre au fournisseur du compte, et le classement de
+// ses erreurs pour l'IHM.
+type lecture struct {
+	lancer func(ctx context.Context, cc *cache.Cache, avantVidage func() error, rappel func(synchro.Progression)) (synchro.Bilan, error)
+	code   func(error) string
+	// dossiers : boite lue dossier par dossier (Outlook). Apres une synchro
+	// reussie, les expediteurs bloques sont appliques (blocage_microsoft.go).
+	dossiers bool
+}
+
+func (a *App) lectureGmail(adresse, mdp string) lecture {
+	return lecture{
+		lancer: func(ctx context.Context, cc *cache.Cache, avantVidage func() error, rappel func(synchro.Progression)) (synchro.Bilan, error) {
+			return synchro.Lancer(ctx, cc, synchro.Options{Adresse: adresse, MotDePasse: mdp, AvantVidage: avantVidage, Connecter: a.connecterIMAP}, rappel)
+		},
+		code: synchro.CodeErreur,
+	}
 }
 
 // PauseSynchro interrompt la synchro du compte ; elle reprendra ou elle s'est
@@ -126,12 +168,18 @@ func (a *App) arreterSynchro(id string, delai time.Duration) error {
 	}
 }
 
-func (a *App) synchroniser(ctx context.Context, s *enCours, id, adresse, mdp string) {
+func (a *App) synchroniser(ctx context.Context, s *enCours, id string, l lecture) {
+	// suite : ce qui reste a faire une fois la synchro close (base fermee,
+	// compte libre pour une ecriture).
+	var suite func()
 	defer func() {
 		a.mu.Lock()
 		delete(a.synchros, id)
 		a.mu.Unlock()
 		close(s.fini)
+		if suite != nil {
+			go suite()
+		}
 	}()
 	fin := func(f FinSynchro) {
 		f.Compte = id
@@ -164,7 +212,7 @@ func (a *App) synchroniser(ctx context.Context, s *enCours, id, adresse, mdp str
 		}
 		return err
 	}
-	b, err := synchro.Lancer(ctx, cc, synchro.Options{Adresse: adresse, MotDePasse: mdp, AvantVidage: avantVidage, Connecter: a.connecterIMAP}, func(p synchro.Progression) {
+	b, err := l.lancer(ctx, cc, avantVidage, func(p synchro.Progression) {
 		ev := Progression{Compte: id, Etape: p.Etape, Faits: p.Faits, Total: p.Total, DejaEnCache: p.DejaEnCache, Volume: p.Volume,
 			Debit: p.Debit, RestantSecondes: int(p.Restant.Seconds()), Annee: p.AnneeLaPlusVieille}
 		// Le rappel s'execute dans la goroutine de synchro, entre deux lots :
@@ -173,12 +221,20 @@ func (a *App) synchroniser(ctx context.Context, s *enCours, id, adresse, mdp str
 			ev.Domaines, ev.Expediteurs = res.Domaines, res.Expediteurs
 			ev.Volume = res.Taille
 		}
+		a.mu.Lock()
+		s.derniere = &ev
+		a.mu.Unlock()
 		a.emettre(EvProgression, ev)
 	})
 	if err != nil {
-		fin(FinSynchro{Code: synchro.CodeErreur(err), Detail: err.Error()})
+		code := l.code(err)
+		if code == erreurIMAPAuth {
+			a.noterMotDePasseRefuse(id, true)
+		}
+		fin(FinSynchro{Code: code, Detail: err.Error()})
 		return
 	}
+	a.noterMotDePasseRefuse(id, false)
 	maintenant := time.Now().UTC()
 	if _, err := comptes.Modifier(func(r *comptes.Registre) error {
 		if c, ok := r.Compte(id); ok {
@@ -193,6 +249,9 @@ func (a *App) synchroniser(ctx context.Context, s *enCours, id, adresse, mdp str
 	}
 	log.Printf("synchro %s terminee : %d lus sur %d, %d actualises, en %v", id, b.Lus, b.Total, b.Actualises, time.Since(debut).Round(time.Second))
 	fin(FinSynchro{Lus: b.Lus, Supprimes: b.Supprimes, Actualises: b.Actualises, Total: b.Total})
+	if l.dossiers && a.blocagesAAppliquer(id, cc) {
+		suite = func() { a.appliquerBlocages(id, false) }
+	}
 }
 
 // ResumeCompte : chiffres globaux du cache d'un compte.

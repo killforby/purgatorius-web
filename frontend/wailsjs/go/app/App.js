@@ -6,6 +6,58 @@ export function AjouterCompte(arg1) {
   return window['go']['app']['App']['AjouterCompte'](arg1);
 }
 
+export function AnalyserLettresOutlook(arg1) {
+  return window['go']['app']['App']['AnalyserLettresOutlook'](arg1);
+}
+
+export function AnnulerConnexionMicrosoft() {
+  return window['go']['app']['App']['AnnulerConnexionMicrosoft']();
+}
+
+export function ApercuBlocageOutlook(arg1, arg2) {
+  return window['go']['app']['App']['ApercuBlocageOutlook'](arg1, arg2);
+}
+
+export function ApercuCorbeilleOutlook(arg1) {
+  return window['go']['app']['App']['ApercuCorbeilleOutlook'](arg1);
+}
+
+export function ApercuIndesirablesOutlook(arg1, arg2) {
+  return window['go']['app']['App']['ApercuIndesirablesOutlook'](arg1, arg2);
+}
+
+export function ApercuMessageOutlook(arg1, arg2) {
+  return window['go']['app']['App']['ApercuMessageOutlook'](arg1, arg2);
+}
+
+export function ApercuSignalement(arg1, arg2) {
+  return window['go']['app']['App']['ApercuSignalement'](arg1, arg2);
+}
+
+export function ApercuVidageCorbeilleOutlook(arg1) {
+  return window['go']['app']['App']['ApercuVidageCorbeilleOutlook'](arg1);
+}
+
+export function ApercuVidageIndesirablesOutlook(arg1) {
+  return window['go']['app']['App']['ApercuVidageIndesirablesOutlook'](arg1);
+}
+
+export function AppliquerBlocagesOutlook(arg1) {
+  return window['go']['app']['App']['AppliquerBlocagesOutlook'](arg1);
+}
+
+export function AttendreConnexionMicrosoft() {
+  return window['go']['app']['App']['AttendreConnexionMicrosoft']();
+}
+
+export function BlocagesOutlook(arg1) {
+  return window['go']['app']['App']['BlocagesOutlook'](arg1);
+}
+
+export function BloquerExpediteursOutlook(arg1, arg2) {
+  return window['go']['app']['App']['BloquerExpediteursOutlook'](arg1, arg2);
+}
+
 export function Carte(arg1, arg2) {
   return window['go']['app']['App']['Carte'](arg1, arg2);
 }
@@ -22,12 +74,36 @@ export function CorbeilleEnCours(arg1) {
   return window['go']['app']['App']['CorbeilleEnCours'](arg1);
 }
 
+export function DebloquerExpediteurOutlook(arg1, arg2) {
+  return window['go']['app']['App']['DebloquerExpediteurOutlook'](arg1, arg2);
+}
+
 export function DefinirLangue(arg1) {
   return window['go']['app']['App']['DefinirLangue'](arg1);
 }
 
+export function DefinirReglages(arg1) {
+  return window['go']['app']['App']['DefinirReglages'](arg1);
+}
+
+export function DefinirSynchroAuto(arg1) {
+  return window['go']['app']['App']['DefinirSynchroAuto'](arg1);
+}
+
+export function DemarrerConnexionMicrosoft(arg1) {
+  return window['go']['app']['App']['DemarrerConnexionMicrosoft'](arg1);
+}
+
 export function DetailCarte(arg1, arg2) {
   return window['go']['app']['App']['DetailCarte'](arg1, arg2);
+}
+
+export function DossiersOutlook(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['DossiersOutlook'](arg1, arg2, arg3, arg4);
+}
+
+export function EnregistrerSignalSpam(arg1, arg2) {
+  return window['go']['app']['App']['EnregistrerSignalSpam'](arg1, arg2);
 }
 
 export function EnvoyerBlocPurgatoire(arg1, arg2) {
@@ -46,12 +122,24 @@ export function EtatPurgatoire(arg1) {
   return window['go']['app']['App']['EtatPurgatoire'](arg1);
 }
 
+export function EtatSignalSpam() {
+  return window['go']['app']['App']['EtatSignalSpam']();
+}
+
+export function Historique() {
+  return window['go']['app']['App']['Historique']();
+}
+
 export function IndexListe(arg1, arg2) {
   return window['go']['app']['App']['IndexListe'](arg1, arg2);
 }
 
 export function LancerSynchro(arg1) {
   return window['go']['app']['App']['LancerSynchro'](arg1);
+}
+
+export function LettresOutlook(arg1) {
+  return window['go']['app']['App']['LettresOutlook'](arg1);
 }
 
 export function LignesListe(arg1, arg2) {
@@ -62,16 +150,56 @@ export function MettreALaCorbeille(arg1, arg2) {
   return window['go']['app']['App']['MettreALaCorbeille'](arg1, arg2);
 }
 
+export function MettreALaCorbeilleOutlook(arg1, arg2, arg3) {
+  return window['go']['app']['App']['MettreALaCorbeilleOutlook'](arg1, arg2, arg3);
+}
+
+export function MettreEnIndesirablesOutlook(arg1, arg2, arg3) {
+  return window['go']['app']['App']['MettreEnIndesirablesOutlook'](arg1, arg2, arg3);
+}
+
 export function ModifierCompte(arg1, arg2, arg3) {
   return window['go']['app']['App']['ModifierCompte'](arg1, arg2, arg3);
+}
+
+export function NoterActivite() {
+  return window['go']['app']['App']['NoterActivite']();
+}
+
+export function OublierRechercheTexte(arg1) {
+  return window['go']['app']['App']['OublierRechercheTexte'](arg1);
+}
+
+export function OublierSignalSpam() {
+  return window['go']['app']['App']['OublierSignalSpam']();
+}
+
+export function OuvrirLienDesinscriptionOutlook(arg1, arg2) {
+  return window['go']['app']['App']['OuvrirLienDesinscriptionOutlook'](arg1, arg2);
+}
+
+export function OuvrirLienLettreOutlook(arg1, arg2) {
+  return window['go']['app']['App']['OuvrirLienLettreOutlook'](arg1, arg2);
 }
 
 export function PauseSynchro(arg1) {
   return window['go']['app']['App']['PauseSynchro'](arg1);
 }
 
+export function PreparerDesinscriptionOutlook(arg1, arg2) {
+  return window['go']['app']['App']['PreparerDesinscriptionOutlook'](arg1, arg2);
+}
+
+export function PrereglagesIMAP() {
+  return window['go']['app']['App']['PrereglagesIMAP']();
+}
+
 export function PurgatoireMisDeCote(arg1) {
   return window['go']['app']['App']['PurgatoireMisDeCote'](arg1);
+}
+
+export function RechercherTexteOutlook(arg1, arg2) {
+  return window['go']['app']['App']['RechercherTexteOutlook'](arg1, arg2);
 }
 
 export function ResumeCompte(arg1) {
@@ -82,6 +210,18 @@ export function RetirerPurgatoire(arg1, arg2) {
   return window['go']['app']['App']['RetirerPurgatoire'](arg1, arg2);
 }
 
+export function SeDesinscrireLettresOutlook(arg1, arg2) {
+  return window['go']['app']['App']['SeDesinscrireLettresOutlook'](arg1, arg2);
+}
+
+export function SeDesinscrireOutlook(arg1, arg2) {
+  return window['go']['app']['App']['SeDesinscrireOutlook'](arg1, arg2);
+}
+
+export function SignalerMessages(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SignalerMessages'](arg1, arg2, arg3);
+}
+
 export function SupprimerCompte(arg1) {
   return window['go']['app']['App']['SupprimerCompte'](arg1);
 }
@@ -90,12 +230,48 @@ export function SynchroEnCours(arg1) {
   return window['go']['app']['App']['SynchroEnCours'](arg1);
 }
 
+export function TerminerConnexionMicrosoft(arg1) {
+  return window['go']['app']['App']['TerminerConnexionMicrosoft'](arg1);
+}
+
 export function TesterConnexion(arg1, arg2) {
   return window['go']['app']['App']['TesterConnexion'](arg1, arg2);
 }
 
+export function TesterConnexionIMAP(arg1) {
+  return window['go']['app']['App']['TesterConnexionIMAP'](arg1);
+}
+
+export function TesterConnexionMicrosoft(arg1) {
+  return window['go']['app']['App']['TesterConnexionMicrosoft'](arg1);
+}
+
+export function TesterSignalSpam() {
+  return window['go']['app']['App']['TesterSignalSpam']();
+}
+
+export function TotauxRecherche(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['TotauxRecherche'](arg1, arg2, arg3, arg4);
+}
+
+export function VerifierCompteIMAP(arg1) {
+  return window['go']['app']['App']['VerifierCompteIMAP'](arg1);
+}
+
+export function VerifierCompteMicrosoft(arg1) {
+  return window['go']['app']['App']['VerifierCompteMicrosoft'](arg1);
+}
+
 export function Version() {
   return window['go']['app']['App']['Version']();
+}
+
+export function ViderCorbeilleOutlook(arg1, arg2) {
+  return window['go']['app']['App']['ViderCorbeilleOutlook'](arg1, arg2);
+}
+
+export function ViderIndesirablesOutlook(arg1, arg2) {
+  return window['go']['app']['App']['ViderIndesirablesOutlook'](arg1, arg2);
 }
 
 export function ViderPurgatoire(arg1) {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/louis49/purgatorius/internal/comptes"
+	"github.com/louis49/purgatorius/internal/historique"
 	"github.com/louis49/purgatorius/internal/secrets"
 	"github.com/louis49/purgatorius/internal/synchro"
 )
@@ -27,12 +28,22 @@ type ProgressionCorbeille struct {
 	Etape  string `json:"etape"` // synchro.CorbeilleVerification puis synchro.CorbeilleDeplacement
 	Faits  int    `json:"faits"`
 	Total  int    `json:"total"`
+	// Action : "indesirables" pour un deplacement au courrier indesirable
+	// d'une boite Outlook (l'ecran ne le montre pas comme une mise a la
+	// corbeille) ; vide sinon.
+	Action string `json:"action,omitempty"`
 }
 
 // FinCorbeille : donnees de EvCorbeilleFin.
 type FinCorbeille struct {
 	Compte   string            `json:"compte"`
 	Resultat ResultatCorbeille `json:"resultat"`
+	// Vidage : c'etait le vidage de la corbeille d'une boite Outlook
+	// (Resultat.Deplaces compte alors les messages supprimes).
+	Vidage bool `json:"vidage"`
+	// Action : pour une boite Outlook, ce qui vient d'etre fait ("corbeille",
+	// "vidage" ou "indesirables") ; "" pour Gmail.
+	Action string `json:"action,omitempty"`
 }
 
 // CorbeilleEnCours renvoie le dernier avancement de la mise a la corbeille
@@ -67,6 +78,9 @@ type ResultatCorbeille struct {
 // Sauf refus immediat (en_cours, compte inconnu), l'issue est aussi emise
 // (EvCorbeilleFin), apres la fin de l'operation.
 func (a *App) MettreALaCorbeille(id string, attendu int) ResultatCorbeille {
+	if res, refuse := refusLectureSeule(id); refuse {
+		return res
+	}
 	a.mu.Lock()
 	if err := a.verifierCompte(id); err != nil {
 		a.mu.Unlock()
@@ -82,6 +96,7 @@ func (a *App) MettreALaCorbeille(id string, attendu int) ResultatCorbeille {
 	a.mu.Lock()
 	delete(a.corbeilles, id)
 	a.mu.Unlock()
+	a.noterEcriture(id, historique.Corbeille, historique.Manuel, res, "")
 	a.emettre(EvCorbeilleFin, FinCorbeille{Compte: id, Resultat: res})
 	return res
 }
@@ -100,6 +115,17 @@ func (a *App) mettreALaCorbeille(id string, attendu int) ResultatCorbeille {
 	c, ok := r.Compte(id)
 	if !ok {
 		return ResultatCorbeille{Code: synchro.ErreurAutre, Detail: "compte inconnu"}
+	}
+	switch c.Fournisseur() {
+	case comptes.FournisseurGmail:
+	case comptes.FournisseurMicrosoft:
+		// Les boites Outlook passent par MettreALaCorbeilleOutlook (dossiers
+		// coches) : ici, tout le Purgatoire partirait sans ce choix.
+		return ResultatCorbeille{Code: synchro.ErreurAutre, Detail: "boite Outlook : la mise a la corbeille se fait dossier par dossier"}
+	default:
+		// Boite IMAP generique : lecture seule. Son mot de passe ne doit de
+		// toute facon jamais partir vers Gmail, ce que ferait la suite.
+		return ResultatCorbeille{Code: erreurIMAPLectureSeule, Detail: synchro.ErrLectureSeule.Error()}
 	}
 	mdp, err := secrets.Lire(secrets.Cle{ID: id, Adresse: c.Adresse})
 	if err != nil {

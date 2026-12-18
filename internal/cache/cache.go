@@ -225,6 +225,9 @@ func (k connecteur) Connect(ctx context.Context) (driver.Conn, error) {
 		{"ATTACH DATABASE ? AS purg", []driver.NamedValue{{Ordinal: 1, Value: k.purg}}},
 		{"PRAGMA purg.journal_mode = WAL", nil},
 		{schemaPurgatoire, nil},
+		{schemaBloques, nil},
+		{schemaBlocages, nil},
+		{schemaLettres, nil},
 	}
 	for _, e := range etapes {
 		if _, err := ex.ExecContext(ctx, e.sql, e.params); err != nil {
@@ -256,6 +259,10 @@ func ouvrir(p, purg string) (*Cache, error) {
 	if err := c.migrer(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema du cache : %w", err)
+	}
+	if _, err := c.db.Exec(schemaDossiers); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("schema du cache (dossiers) : %w", err)
 	}
 	if err := c.verifierPurgatoire(); err != nil {
 		db.Close()

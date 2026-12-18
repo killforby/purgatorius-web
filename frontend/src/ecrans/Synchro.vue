@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { LancerSynchro, PauseSynchro } from '../../wailsjs/go/app/App';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import Logo from '../composants/Logo.vue';
@@ -7,15 +7,25 @@ import MenuCompte from '../composants/MenuCompte.vue';
 import { t } from '../i18n.js';
 import { fmtDuree, fmtNombre, fmtTaille } from '../format.js';
 import { synchronises } from '../synchroAuto.js';
+import { texteErreurSynchro } from '../erreurs.js';
+import { aDossiers, definirCourant } from '../fournisseurs.js';
 
 // L'ecran n'est jamais une impasse : retour a la carte si le compte a deja une
 // synchro complete, menu du compte (dont le changement de mot de passe et la
 // suppression), passage a un autre compte.
 const props = defineProps({ compte: { type: Object, required: true }, etat: { type: Object, default: null } });
-const emit = defineEmits(['terminee', 'retour', 'choisir', 'recharger', 'supprime']);
+const emit = defineEmits(['terminee', 'retour', 'choisir', 'recharger', 'supprime', 'ajouter', 'reconnecter']);
 const menu = ref(''); // '' | 'menu' | 'motdepasse' : volet initial du menu du compte
 const code = ref(''); // code de la derniere erreur
 const autres = computed(() => (props.etat?.comptes || []).filter((c) => c.id !== props.compte.id));
+
+// Boite Outlook ou IMAP generique : lue dossier par dossier, sans les
+// categories de Gmail.
+const microsoft = computed(() => aDossiers(props.compte));
+const imap = computed(() => props.compte.fournisseur === 'imap');
+watch(() => props.compte, (c) => definirCourant(c), { immediate: true });
+// Erreurs que la saisie d'un nouveau mot de passe peut lever.
+const motDePasseAChanger = computed(() => ['authentification', 'imap_authentification', 'imap_mot_de_passe_absent'].includes(code.value));
 
 function apresMenu(quoi) {
   menu.value = '';
@@ -28,8 +38,12 @@ const enPause = ref(false);
 const erreur = ref('');
 const desabonnements = [];
 
-const etapes = ['connexion', 'liste', 'entetes', 'categories'];
-const rang = computed(() => etapes.indexOf(p.value.etape));
+const etapes = computed(() => (microsoft.value ? ['connexion', 'liste', 'entetes'] : ['connexion', 'liste', 'entetes', 'categories']));
+const rang = computed(() => etapes.value.indexOf(p.value.etape));
+function nomEtape(e) {
+  if (imap.value && e === 'connexion') return t('synchro.etapeImap.connexion', { serveur: props.compte.hote });
+  return t((microsoft.value && e !== 'entetes' ? 'synchro.etapeMs.' : 'synchro.etape.') + e);
+}
 const tous = computed(() => p.value.dejaEnCache + p.value.total);
 const lus = computed(() => p.value.dejaEnCache + p.value.faits);
 const pourcent = computed(() => {
@@ -63,7 +77,7 @@ onMounted(() => {
     if (ev.compte !== props.compte.id) return;
     if (ev.code === 'annulee') { enPause.value = true; return; }
     code.value = ev.code;
-    erreur.value = ev.code === 'autre' ? t('erreur.autre', { detail: ev.detail }) : t('erreur.' + ev.code);
+    erreur.value = texteErreurSynchro(props.compte, ev.code, ev.detail);
   }));
   lancer();
 });
@@ -92,7 +106,7 @@ onUnmounted(() => desabonnements.forEach((f) => f()));
       </div>
       <div class="titres">
         <h1>{{ compte.synchroComplete ? t('synchro.titreMaj') : t('synchro.titre') }}</h1>
-        <p>{{ t('synchro.texte') }}</p>
+        <p>{{ t(microsoft ? 'synchro.texteMs' : 'synchro.texte') }}</p>
       </div>
       <div class="avancement">
         <div class="ligne">
@@ -112,12 +126,13 @@ onUnmounted(() => desabonnements.forEach((f) => f()));
           <svg v-if="i < rang" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
           <svg v-else-if="i === rang && !enPause && !erreur" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="32 18" /></svg>
           <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="8" /></svg>
-          {{ t('synchro.etape.' + e) }}
+          {{ nomEtape(e) }}
         </li>
       </ol>
       <div v-if="erreur" class="erreur" role="alert">
         <span>{{ erreur }}</span>
-        <button v-if="code === 'authentification'" type="button" class="btn btn-secondaire" @click="menu = 'motdepasse'">{{ t('menuCompte.motDePasse') }}</button>
+        <button v-if="motDePasseAChanger" type="button" class="btn btn-secondaire" @click="menu = 'motdepasse'">{{ t(imap ? 'menuCompte.motDePasseImap' : 'menuCompte.motDePasse') }}</button>
+        <button v-else-if="code === 'ms_reconnexion'" type="button" class="btn btn-secondaire" @click="emit('reconnecter')">{{ t('ms.reconnecter') }}</button>
       </div>
       <div class="pied">
         <span class="aide">{{ t('synchro.reprise') }}</span>
@@ -169,4 +184,17 @@ dd { margin: 0; font-size: 16px; }
 @media (prefers-reduced-motion: reduce) { .etapes li.enCours svg { animation: none; } }
 .erreur { margin: 0; padding: 12px; border-radius: 10px; background: var(--erreur-doux); color: var(--erreur); line-height: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .pied { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+/* Ecran etroit (voir ecran.js) : carte sans marges, chiffres deux par deux. */
+:root[data-etroit] .page { padding: 12px; align-items: flex-start; }
+:root[data-etroit] .carte { padding: 20px 16px; gap: 24px; }
+:root[data-etroit] .tete { flex-wrap: wrap; }
+:root[data-etroit] .compte .menu { width: min(320px, calc(100vw - 56px)); }
+:root[data-etroit] .plus { width: 40px; height: 40px; }
+:root[data-etroit] .autre { min-height: 40px; }
+:root[data-etroit] h1 { font-size: 22px; }
+:root[data-etroit] .chiffres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-etroit] .chiffres div { padding: 12px; }
+:root[data-etroit] .chiffres div:nth-child(odd) { padding-left: 0; border-left: 0; }
+:root[data-etroit] .chiffres div:nth-child(n+3) { border-top: 1px solid var(--trait); }
+:root[data-etroit] .pied .btn, :root[data-etroit] .boutons .btn { flex: 1 1 auto; }
 </style>

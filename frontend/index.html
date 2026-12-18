@@ -4,6 +4,15 @@
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
     <title>Purgatorius</title>
+    <!-- Version web, sur telephone : couleur de la barre du navigateur, et de
+         quoi poser un raccourci sur l'ecran d'accueil (nom, icone). Le manifeste
+         est servi comme le reste de l'interface, a une session ouverte : d'ou
+         use-credentials. Sans effet dans la fenetre de l'application. -->
+    <meta content="#fafafa" media="(prefers-color-scheme: light)" name="theme-color"/>
+    <meta content="#141415" media="(prefers-color-scheme: dark)" name="theme-color"/>
+    <link crossorigin="use-credentials" href="/manifeste.json" rel="manifest"/>
+    <link href="/icone-192.png" rel="icon" sizes="192x192" type="image/png"/>
+    <link href="/icone-192.png" rel="apple-touch-icon"/>
 </head>
 <body>
 <div id="app"></div>

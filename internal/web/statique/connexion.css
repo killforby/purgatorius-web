@@ -1,0 +1,44 @@
+/* Page de connexion de la version web : memes teintes que l'application,
+   theme du systeme. */
+:root {
+  color-scheme: light dark;
+  --bg: #fafafa;
+  --carte: #ffffff;
+  --trait: rgba(23, 23, 23, 0.08);
+  --champ-bord: rgba(23, 23, 23, 0.16);
+  --txt: #171717;
+  --sec: #525252;
+  --btn: #2a4fb8;
+  --btn-txt: #ffffff;
+  --erreur: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141415;
+    --carte: #19191b;
+    --trait: rgba(237, 237, 237, 0.08);
+    --champ-bord: rgba(237, 237, 237, 0.18);
+    --txt: #ededed;
+    --sec: #a3a3a3;
+    --btn: #5b7fe0;
+    --btn-txt: #0f0f10;
+    --erreur: #f87171;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); color: var(--txt); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { width: 100%; max-width: 360px; }
+form { display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 16px; background: var(--carte); box-shadow: inset 0 0 0 1px var(--trait), 0 8px 24px rgba(0, 0, 0, 0.06); }
+h1 { margin: 0; font-size: 20px; font-weight: 600; }
+p { margin: 0; }
+.aide { color: var(--sec); font-size: 13px; }
+.erreur { color: var(--erreur); font-size: 13px; line-height: 19px; }
+label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--sec); }
+input { min-height: 42px; padding: 0 12px; border: 1px solid var(--champ-bord); border-radius: 8px; background: var(--carte); color: var(--txt); font: inherit; font-size: 16px; }
+input:focus-visible { outline: 2px solid var(--btn); outline-offset: 1px; }
+button { min-height: 44px; margin-top: 4px; border: 0; border-radius: 10px; background: var(--btn); color: var(--btn-txt); font: inherit; font-weight: 500; cursor: pointer; }
+button:disabled { opacity: 0.55; cursor: default; }
+.choix { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid var(--trait); }
+.choix[hidden] { display: none; }
+input[readonly] { color: var(--sec); }

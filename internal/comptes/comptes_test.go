@@ -71,3 +71,31 @@ func TestModifier(t *testing.T) {
 		t.Fatal("registre corrompu reecrit")
 	}
 }
+
+// Le fournisseur se deduit du mode de connexion ; un mode inconnu ou absent
+// (compte d'avant Outlook) est un Gmail. Seul Gmail n'est pas lu dossier par
+// dossier.
+func TestFournisseur(t *testing.T) {
+	for _, x := range []struct {
+		mode, fournisseur string
+		dossiers          bool
+	}{
+		{"", FournisseurGmail, false},
+		{ModeMotDePasseApp, FournisseurGmail, false},
+		{ModeOAuthMicrosoft, FournisseurMicrosoft, true},
+		{ModeMotDePasseIMAP, FournisseurIMAP, true},
+	} {
+		c := Compte{Mode: x.mode}
+		if c.Fournisseur() != x.fournisseur || c.ADossiers() != x.dossiers {
+			t.Errorf("mode %q : %q, dossiers %v", x.mode, c.Fournisseur(), c.ADossiers())
+		}
+	}
+	c := Compte{Adresse: "moi@orange.example"}
+	if c.IdentifiantIMAP() != "moi@orange.example" {
+		t.Errorf("identifiant par defaut : %q", c.IdentifiantIMAP())
+	}
+	c.Identifiant = "prenom.nom"
+	if c.IdentifiantIMAP() != "prenom.nom" {
+		t.Errorf("identifiant saisi : %q", c.IdentifiantIMAP())
+	}
+}

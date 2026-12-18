@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -29,23 +30,39 @@ var ErrAuthentification = errors.New("identifiants refuses par le serveur")
 // Client : une connexion IMAP authentifiable. Non concurrent : une commande a
 // la fois.
 type Client struct {
-	conn    net.Conn
-	cpt     *compteur
-	l       *lecteur
-	w       *bufio.Writer
-	n       int
-	delai   time.Duration
-	arret   func() bool
-	caps    map[string]bool
-	utf8    bool
-	Accueil string // ligne d'accueil du serveur
+	conn  net.Conn
+	cpt   *compteur
+	l     *lecteur
+	w     *bufio.Writer
+	n     int
+	delai time.Duration
+	arret func() bool
+	caps  map[string]bool
+	utf8  bool
+	// sansUTF8 : le serveur a refuse une recherche en UTF-8 (recherche.go).
+	sansUTF8 bool
+	Accueil  string // ligne d'accueil du serveur
 }
+
+// PortTLS : port IMAP en TLS implicite.
+const PortTLS = 993
 
 // Connecter ouvre une connexion TLS vers hote:993 et lit l'accueil. La
 // connexion est fermee si ctx est annule.
 func Connecter(ctx context.Context, hote string) (*Client, error) {
+	return ConnecterPort(ctx, hote, PortTLS)
+}
+
+// ConnecterPort : Connecter sur un autre port (serveur IMAP quelconque).
+// Toujours en TLS implicite, certificat verifie pour hote : jamais de
+// connexion en clair, ni de STARTTLS (un identifiant ne part pas avant que le
+// canal soit chiffre).
+func ConnecterPort(ctx context.Context, hote string, port int) (*Client, error) {
+	if port <= 0 {
+		port = PortTLS
+	}
 	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 20 * time.Second}, Config: &tls.Config{ServerName: hote, MinVersion: tls.VersionTLS12}}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(hote, "993"))
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(hote, strconv.Itoa(port)))
 	if err != nil {
 		return nil, fmt.Errorf("connexion a %s : %w", hote, err)
 	}
@@ -108,6 +125,13 @@ func (c *Client) Deconnecter() error {
 // commande envoie cmd et passe chaque reponse non etiquetee a rappel. Les
 // erreurs ne citent que le verbe de la commande : LOGIN porte le mot de passe.
 func (c *Client) commande(cmd string, rappel func([]noeud)) (string, error) {
+	return c.commandeSuite(cmd, rappel, nil)
+}
+
+// commandeSuite : commande dont le serveur peut demander la suite par une
+// ligne « + » (AUTHENTICATE). suite recoit le texte du defi et renvoie la
+// ligne a envoyer en reponse. Sans suite, une ligne « + » est ignoree.
+func (c *Client) commandeSuite(cmd string, rappel func([]noeud), suite func(defi string) string) (string, error) {
 	c.n++
 	tag := "p" + strconv.Itoa(c.n)
 	verbe, _, _ := strings.Cut(cmd, " ")
@@ -131,6 +155,17 @@ func (c *Client) commande(cmd string, rappel func([]noeud)) (string, error) {
 			}
 			if rappel != nil {
 				rappel(elems)
+			}
+			continue
+		}
+		if t == "+" && suite != nil {
+			defi := ""
+			if len(elems) > 0 {
+				defi = elems[0].s
+			}
+			fmt.Fprintf(c.w, "%s\r\n", suite(defi))
+			if err := c.w.Flush(); err != nil {
+				return "", fmt.Errorf("%s : envoi : %w", verbe, err)
 			}
 			continue
 		}
@@ -164,6 +199,16 @@ func (c *Client) notercapacites(l []noeud) {
 // est celle de la session authentifiee).
 func (c *Client) Capacite(cap string) bool { return c.caps[strings.ToUpper(cap)] }
 
+// Capacites : toutes les capacites annoncees, triees (diagnostic).
+func (c *Client) Capacites() []string {
+	out := make([]string, 0, len(c.caps))
+	for k := range c.caps {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // citer produit une chaine IMAP entre guillemets.
 func citer(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
@@ -189,6 +234,12 @@ func (c *Client) Authentifier(adresse, motDePasse string) error {
 		}
 		return err
 	}
+	return c.apresAuthentification()
+}
+
+// apresAuthentification recharge les capacites (celles de la session
+// authentifiee) et active UTF8=ACCEPT quand le serveur le permet.
+func (c *Client) apresAuthentification() error {
 	if _, err := c.commande("CAPABILITY", nil); err != nil {
 		return err
 	}
@@ -217,6 +268,9 @@ func masquer(texte, secret string) string {
 type Dossier struct {
 	Nom       string
 	Attributs []string
+	// Separateur de hierarchie annonce par LIST ("/" le plus souvent, vide si
+	// le serveur n'en donne pas).
+	Separateur string
 }
 
 // Special indique si le dossier porte l'attribut special-use attr (\All...).
@@ -236,7 +290,7 @@ func (c *Client) Dossiers() ([]Dossier, error) {
 		if len(e) < 4 || !strings.EqualFold(e[0].s, "LIST") {
 			return
 		}
-		d := Dossier{Nom: c.nomDossier(e[3].s)}
+		d := Dossier{Nom: c.nomDossier(e[3].s), Separateur: e[2].s}
 		for _, a := range e[1].l {
 			d.Attributs = append(d.Attributs, a.s)
 		}
@@ -317,15 +371,22 @@ func (c *Client) NombreMessages(nom string) (int, error) {
 func (c *Client) RechercherUID(critere string) ([]uint32, error) {
 	var uids []uint32
 	_, err := c.commande("UID SEARCH "+critere, func(e []noeud) {
-		if len(e) > 0 && strings.EqualFold(e[0].s, "SEARCH") {
-			for _, x := range e[1:] {
-				if v, err := strconv.ParseUint(x.s, 10, 32); err == nil {
-					uids = append(uids, uint32(v))
-				}
-			}
-		}
+		uids = append(uids, uidsDeRecherche(e)...)
 	})
 	return uids, err
+}
+
+// uidsDeRecherche lit une reponse « * SEARCH n n n ».
+func uidsDeRecherche(e []noeud) []uint32 {
+	var uids []uint32
+	if len(e) > 0 && strings.EqualFold(e[0].s, "SEARCH") {
+		for _, x := range e[1:] {
+			if v, err := strconv.ParseUint(x.s, 10, 32); err == nil {
+				uids = append(uids, uint32(v))
+			}
+		}
+	}
+	return uids
 }
 
 // RechercherGmail : recherche avec la syntaxe de Gmail (X-GM-RAW), ex.

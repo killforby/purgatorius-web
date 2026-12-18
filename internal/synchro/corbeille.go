@@ -89,9 +89,12 @@ func refusServeur(err error) (*imap.ErreurServeur, bool) {
 // chaque morceau deplace (a sortir du cache aussitot) ; refuses accumule les
 // messages refuses seuls, dernier le dernier refus du serveur.
 type deplacement struct {
-	ctx     context.Context
-	cli     *imap.Client
-	vers    string
+	ctx  context.Context
+	cli  *imap.Client
+	vers string
+	// action remplace le UID MOVE vers la corbeille (vidage de la corbeille
+	// d'une boite a dossiers : suppression definitive).
+	action  func(ensemble string) error
 	fait    func([]sur) error
 	refuses []sur
 	dernier *imap.ErreurServeur
@@ -111,7 +114,12 @@ func (d *deplacement) lot(part []sur, rejouer bool) error {
 		uids[k] = x.uid
 	}
 	essayer := func() (bool, error) {
-		err := d.cli.Deplacer(imap.Ensemble(uids), d.vers)
+		var err error
+		if d.action != nil {
+			err = d.action(imap.Ensemble(uids))
+		} else {
+			err = d.cli.Deplacer(imap.Ensemble(uids), d.vers)
+		}
 		if err == nil {
 			return true, d.fait(part)
 		}

@@ -25,6 +25,7 @@ var axes = map[string]string{
 	"categorie":    "m.categorie",
 	"boite":        "m.boite",
 	"destinataire": "m.destinataire",
+	"dossier":      axeDossier, // boite a dossiers (Outlook) ; vide pour un message Gmail
 	"tranche":      "CASE WHEN m.taille < 100000 THEN '1' WHEN m.taille < 1000000 THEN '2' WHEN m.taille < 10000000 THEN '3' ELSE '4' END",
 }
 
@@ -48,6 +49,7 @@ type RequeteCarte struct {
 	Metrique string   `json:"metrique"`
 	Boite    string   `json:"boite"`   // "" : tous ; "recu", "envoye" ou "brouillon"
 	Lecture  string   `json:"lecture"` // "" : tous ; "nonlu" ou "lu"
+	Mots              // recherche par mots (recherche.go)
 }
 
 // Boites : valeurs du filtre global par boite.
@@ -170,6 +172,7 @@ func (c *Cache) Carte(r RequeteCarte) (Niveau, error) {
 		return Niveau{}, err
 	}
 	ou, params := clause(r.Boite, r.Lecture, r.Chemin)
+	ou, params = r.Mots.filtrer(ou, params)
 	var n Niveau
 	if err := c.db.QueryRow("SELECT COUNT(*), COALESCE(SUM(taille), 0) FROM messages m"+ou, params...).Scan(&n.Nombre, &n.Taille); err != nil {
 		return n, err
@@ -254,6 +257,7 @@ type RequeteDetail struct {
 	Metrique string   `json:"metrique"`
 	Boite    string   `json:"boite"`
 	Lecture  string   `json:"lecture"`
+	Mots              // recherche par mots (recherche.go)
 }
 
 // Detail : chiffres d'un bloc pour le panneau lateral.
@@ -304,6 +308,7 @@ func (c *Cache) DetailCarte(q RequeteDetail) (Detail, error) {
 		return d, err
 	}
 	ou, params := clause(q.Boite, q.Lecture, chemin)
+	ou, params = q.Mots.filtrer(ou, params)
 	if uid > 0 {
 		if ou == "" {
 			ou = " WHERE m.uid = ?"

@@ -7,6 +7,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { ChangerMotDePasse, ModifierCompte, SupprimerCompte } from '../../wailsjs/go/app/App';
 import { COULEURS_COMPTE } from '../couleurs.js';
 import { t } from '../i18n.js';
+import { texteErreurSynchro } from '../erreurs.js';
 
 const props = defineProps({
   compte: { type: Object, required: true },
@@ -17,7 +18,10 @@ const emit = defineEmits(['fermer', 'modifie', 'supprime']);
 const vue = ref(props.vueInitiale); // menu | renommer | couleur | motdepasse | supprimer
 const mdp = ref('');
 const test = ref(false); // test de connexion en cours
-const mdpPret = computed(() => mdp.value.replace(/\s/g, '').length >= 16 && !test.value);
+// Boite IMAP generique : son mot de passe est celui de la boite, pris tel
+// quel (un mot de passe d'application Gmail fait 16 lettres, espaces ignores).
+const imap = computed(() => props.compte.fournisseur === 'imap');
+const mdpPret = computed(() => (imap.value ? mdp.value !== '' : mdp.value.replace(/\s/g, '').length >= 16) && !test.value);
 const nom = ref(props.compte.nom);
 const couleur = ref(props.compte.couleur);
 const erreur = ref('');
@@ -37,7 +41,7 @@ async function changerMotDePasse() {
   try {
     const r = await ChangerMotDePasse(props.compte.id, mdp.value);
     if (r.ok) { mdp.value = ''; emit('modifie', 'motdepasse'); return; }
-    erreur.value = r.code === 'autre' ? t('erreur.autre', { detail: r.detail }) : r.code === 'coffre' ? t('erreur.coffre', { detail: r.detail }) : t('erreur.' + r.code);
+    erreur.value = r.code === 'coffre' ? t('erreur.coffre', { detail: r.detail }) : texteErreurSynchro(props.compte, r.code, r.detail);
   } catch (e) { erreur.value = String(e); } finally { test.value = false; }
 }
 
@@ -84,9 +88,9 @@ onUnmounted(() => {
         <span class="pastille-petite" :style="{ background: compte.couleur }" aria-hidden="true" />
         {{ t('menuCompte.couleur') }}
       </button>
-      <button type="button" class="item" @click="ouvrir('motdepasse')">
+      <button v-if="compte.fournisseur !== 'microsoft'" type="button" class="item" @click="ouvrir('motdepasse')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M15 8l2 2" /></svg>
-        {{ t('menuCompte.motDePasse') }}
+        {{ t(imap ? 'menuCompte.motDePasseImap' : 'menuCompte.motDePasse') }}
       </button>
       <span class="separateur" aria-hidden="true" />
       <button type="button" class="item danger" @click="ouvrir('supprimer')">
@@ -105,9 +109,9 @@ onUnmounted(() => {
     </form>
 
     <form v-else-if="vue === 'motdepasse'" class="volet" @submit.prevent="changerMotDePasse">
-      <label class="etiquette" for="mdpCompte">{{ t('profil.mdp') }}</label>
-      <input id="mdpCompte" ref="champ" v-model="mdp" class="champ mono mdp" type="password" autocomplete="off" spellcheck="false" />
-      <span class="aide-volet">{{ t('menuCompte.motDePasseAide') }}</span>
+      <label class="etiquette" for="mdpCompte">{{ t(imap ? 'imap.mdp' : 'profil.mdp') }}</label>
+      <input id="mdpCompte" ref="champ" v-model="mdp" class="champ mono mdp" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" />
+      <span class="aide-volet">{{ imap ? t('menuCompte.motDePasseAideImap', { serveur: compte.hote }) : t('menuCompte.motDePasseAide') }}</span>
       <div class="actions">
         <button type="button" class="btn btn-secondaire" @click="emit('fermer')">{{ t('commun.annuler') }}</button>
         <button type="submit" class="btn btn-principal" :disabled="!mdpPret">{{ test ? t('profil.test') : t('menuCompte.tester') }}</button>
@@ -127,7 +131,7 @@ onUnmounted(() => {
     </div>
 
     <div v-else class="volet">
-      <p class="avertissement">{{ t('menuCompte.confirmer', { nom: compte.nom }) }}</p>
+      <p class="avertissement">{{ t(compte.fournisseur === 'microsoft' ? 'menuCompte.confirmerMs' : imap ? 'menuCompte.confirmerImap' : 'menuCompte.confirmer', { nom: compte.nom }) }}</p>
       <div class="actions">
         <button type="button" class="btn btn-secondaire" @click="emit('fermer')">{{ t('commun.annuler') }}</button>
         <button type="button" class="btn danger-plein" @click="supprimer">{{ t('menuCompte.supprimer') }}</button>
@@ -160,4 +164,8 @@ onUnmounted(() => {
 .danger-plein { background: var(--erreur); color: #ffffff; }
 .erreur { margin: 4px 8px 8px; font-size: 13px; color: var(--erreur); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Ecran etroit : entrees et boutons a la taille du doigt. */
+:root[data-etroit] .item { min-height: 44px; }
+:root[data-etroit] .actions .btn { min-height: 40px; }
+:root[data-etroit] .pastille, :root[data-etroit] .libre { width: 36px; height: 36px; }
 </style>

@@ -22,6 +22,7 @@ type RequeteListe struct {
 	// Purgatoire : tous les messages du Purgatoire (revue) au lieu de ceux de
 	// la carte. Boite et lecture n'y filtrent pas ; le chemin doit etre vide.
 	Purgatoire bool `json:"purgatoire"`
+	Mots            // recherche par mots (recherche.go) ; sans effet sur la revue
 }
 
 // tris : colonnes de tri de la liste (liste blanche, comme les axes).
@@ -74,6 +75,7 @@ func (c *Cache) IndexListe(r RequeteListe) (IndexListe, error) {
 		sens = " DESC"
 	}
 	ou, params := clause(r.Boite, r.Lecture, r.Chemin)
+	ou, params = r.Mots.filtrer(ou, params)
 	if r.Purgatoire {
 		if len(r.Chemin) > 0 {
 			return idx, fmt.Errorf("revue du Purgatoire : pas de chemin")

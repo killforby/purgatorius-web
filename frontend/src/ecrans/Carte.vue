@@ -4,8 +4,8 @@
 // dernier niveau), detail a droite. Double-clic : entrer dans un bloc ; Echap
 // ou fil d'Ariane : remonter. Le bouton Purgatoire ouvre sa revue a la place
 // de la carte (liste des messages du Purgatoire, bilan a droite).
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Carte, CorbeilleEnCours, DetailCarte, EnvoyerBlocPurgatoire, EnvoyerPurgatoire, EtatPurgatoire, LancerSynchro, MettreALaCorbeille, PurgatoireMisDeCote, RetirerPurgatoire, SynchroEnCours, ViderPurgatoire } from '../../wailsjs/go/app/App';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { ApercuCorbeilleOutlook, ApercuVidageCorbeilleOutlook, ApercuVidageIndesirablesOutlook, Carte, CorbeilleEnCours, DetailCarte, DossiersOutlook, EnvoyerBlocPurgatoire, EnvoyerPurgatoire, EtatPurgatoire, LancerSynchro, MettreALaCorbeille, MettreALaCorbeilleOutlook, PurgatoireMisDeCote, RetirerPurgatoire, SynchroEnCours, ViderCorbeilleOutlook, ViderPurgatoire } from '../../wailsjs/go/app/App';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import { synchronises } from '../synchroAuto.js';
 import Logo from '../composants/Logo.vue';
@@ -15,20 +15,51 @@ import BoutonPurgatoire from '../composants/BoutonPurgatoire.vue';
 import PanneauDetail from '../composants/PanneauDetail.vue';
 import BilanPurgatoire from '../composants/BilanPurgatoire.vue';
 import PileAxes from '../composants/PileAxes.vue';
+import ListeDossiers from '../composants/ListeDossiers.vue';
+import RechercheMessages from '../composants/RechercheMessages.vue';
+import MenuContextuel from '../composants/MenuContextuel.vue';
+import ActionsMessages from '../composants/ActionsMessages.vue';
+import EcranLettres from '../composants/EcranLettres.vue';
+import VidageIndesirables from '../composants/VidageIndesirables.vue';
+import SignalementMessages from '../composants/SignalementMessages.vue';
+import SectionRepliable from '../composants/SectionRepliable.vue';
+import Administration from '../composants/Administration.vue';
+import { reglages } from '../reglages.js';
+import { horsCorbeille, texteBlocages } from '../blocages.js';
+import { DefinirSynchroAuto } from '../../wailsjs/go/app/App';
 import MenuCompte from '../composants/MenuCompte.vue';
-import { libelleValeur, regrouper, valeurMetrique } from '../axes.js';
-import { couleurBloc } from '../couleurs.js';
+import { axesPour, libelleDossier, libelleValeur, regrouper, valeurMetrique } from '../axes.js';
+import { texteErreurAction, texteErreurSynchro } from '../erreurs.js';
+import { aDossiers, definirCourant, ecritOutlook, lectureSeule, tf } from '../fournisseurs.js';
+import { couleurBloc, parRang } from '../couleurs.js';
 import { t } from '../i18n.js';
 import { fmtDate, fmtNombre, fmtTaille } from '../format.js';
 import { commande } from '../clavier.js';
+import { etroit } from '../ecran.js';
+import { declarerRetour } from '../retour.js';
+import ListeBlocs from '../composants/ListeBlocs.vue';
+import IconePurgatoire from '../composants/IconePurgatoire.vue';
 
 const props = defineProps({ etat: { type: Object, required: true }, compte: { type: Object, required: true } });
-const emit = defineEmits(['choisir', 'ajouter', 'synchroniser', 'recharger']);
+const emit = defineEmits(['choisir', 'ajouter', 'synchroniser', 'recharger', 'reconnecter']);
 
 const axes = ref(['domaine', 'expediteur']);
+// Axes proposes pour ce compte (categories chez Gmail, dossiers chez Outlook).
+const axesDisponibles = computed(() => axesPour(props.compte.fournisseur));
+// En passant d'un compte a l'autre, un axe propre a l'ancien fournisseur
+// quitte la pile.
+function ajusterAxes() {
+  const gardes = axes.value.filter((a) => axesDisponibles.value.includes(a));
+  if (gardes.length !== axes.value.length) axes.value = gardes.length ? gardes : ['domaine', 'expediteur'];
+}
 const metrique = ref('taille');
 const boite = ref(''); // '' : tous ; 'recu' ; 'envoye'
 const lecture = ref(''); // '' : tous ; 'nonlu' ; 'lu'
+// Recherche par mots : un filtre de plus (RechercheMessages). texte : les
+// messages trouves dans le texte des mails (boite Outlook) y sont reunis.
+const recherche = ref('');
+const texte = ref(false);
+const versionRecherche = ref(0); // la carte a ete rechargee : le resume de la recherche est recompte
 const menuCompte = ref(''); // compte dont le menu est ouvert
 
 // Panneaux repliables (memorises dans ce navigateur integre ; facultatif).
@@ -38,6 +69,23 @@ const flancVisible = ref(lirePref('purgatorius.flanc', true));
 const detailVisible = ref(lirePref('purgatorius.detail', true));
 watch(flancVisible, (v) => ecrirePref('purgatorius.flanc', v));
 watch(detailVisible, (v) => ecrirePref('purgatorius.detail', v));
+
+// Ecran etroit (telephone ; voir ecran.js) : une seule colonne. La colonne de
+// gauche devient un tiroir (tiroir), le panneau de droite s'ouvre en plein
+// ecran par-dessus la carte (detailOuvert). Sur ecran large, rien de cela ne
+// sert : flancVisible et detailVisible gardent la main.
+const tiroir = ref(false);
+const detailOuvert = ref(false);
+// Les blocs du niveau se lisent en carte ou en liste (ListeBlocs), sur tout
+// ecran ; le choix est memorise comme les panneaux.
+const listeBlocs = ref(lirePref('purgatorius.listeBlocs', false));
+watch(listeBlocs, (v) => ecrirePref('purgatorius.listeBlocs', v));
+const blocsEnListe = computed(() => listeBlocs.value);
+// Le detail demande : panneau de droite, ou plein ecran sur ecran etroit.
+function montrerDetail() {
+  if (etroit.value) detailOuvert.value = true;
+  else detailVisible.value = true;
+}
 
 // Nouveau mot de passe (teste avant d'etre enregistre) : la synchro du compte
 // reprend avec lui, ce qui efface l'erreur d'authentification du pied.
@@ -54,7 +102,7 @@ const niveau = ref(null);
 // ont deja change alors que la carte montre encore l'ancien niveau : tout ce
 // qui part d'un bloc affiche (entrer, envoyer, detail) s'appuie sur ce
 // contexte, pas sur l'etat courant.
-let contexte = { chemin: [], boite: '', lecture: '' };
+let contexte = { chemin: [], boite: '', lecture: '', recherche: '', texte: false };
 // Le niveau affiche est la racine (« Tous les messages ») : il n'est jamais
 // envoyable en entier.
 const aLaRacine = ref(true);
@@ -62,7 +110,8 @@ const aLaRacine = ref(true);
 // demande d'envoi au Purgatoire, figee au moment de la selection.
 const choix = ref(null);
 const aire = ref(0); // surface de la carte (px2), pour regrouper les petits blocs
-const affiche = computed(() => regrouper(niveau.value, aire.value, metrique.value));
+// En liste (ecran etroit), tous les blocs ont leur ligne : rien a regrouper.
+const affiche = computed(() => (blocsEnListe.value ? niveau.value : regrouper(niveau.value, aire.value, metrique.value)));
 const detail = ref(null);
 const erreur = ref('');
 let jeton = 0;
@@ -72,18 +121,82 @@ const memoire = new Map();
 
 const filtres = (c) => c.map(({ axe, valeur, exclure }) => ({ axe, valeur, exclure: exclure || [] }));
 
+// Liste des dossiers du flanc (boite Outlook) : tous les dossiers avec ce que
+// la carte en montre, pour atteindre ceux qui sont trop petits pour s'y voir.
+// Rechargee avec la carte (memes filtres) ; vide pour Gmail.
+const dossiersOutlook = ref([]);
+// Nombre de messages au courrier indesirable, hors filtres de la carte : ce
+// que « Vider les indesirables » supprimerait (0 : pas de bouton).
+const indesirablesAVider = ref(0);
+// Nombre de messages que « Vider la corbeille » supprimerait.
+const corbeilleAVider = ref(0);
+let jetonDossiers = 0;
+
+async function chargerDossiers() {
+  const n = ++jetonDossiers;
+  if (!aDossiers(props.compte)) { dossiersOutlook.value = []; indesirablesAVider.value = 0; corbeilleAVider.value = 0; return; }
+  try {
+    const l = await DossiersOutlook(props.compte.id, boite.value, lecture.value, { recherche: recherche.value, texte: texte.value });
+    // Les vidages sont des ecritures : seulement pour une boite ou elles
+    // sont ouvertes.
+    const ecrit = ecritOutlook(props.compte);
+    const ap = ecrit ? await ApercuVidageIndesirablesOutlook(props.compte.id) : null;
+    const ac = ecrit ? await ApercuVidageCorbeilleOutlook(props.compte.id) : null;
+    if (n === jetonDossiers) { dossiersOutlook.value = l || []; indesirablesAVider.value = ap?.nombre || 0; corbeilleAVider.value = ac?.nombre || 0; }
+  } catch (_) { /* la liste est un raccourci : la carte signale deja ses erreurs */ }
+}
+// La pile d'axes est la derniere section de la colonne : quand ses choix se
+// deplient, la colonne defile jusqu'en bas pour les montrer au-dessus du pied.
+const flancEl = ref(null);
+function montrerBasDuFlanc() {
+  const f = flancEl.value;
+  if (f) f.scrollTop = f.scrollHeight;
+}
+// Ecran Administration (historique des actions et reglages), ouvert par le
+// bouton en haut a droite de la fenetre.
+const administration = ref(false);
+const ongletAdmin = ref('historique'); // onglet ouvert a l'arrivee dans l'ecran Administration
+function ouvrirAdministration(onglet) { ongletAdmin.value = onglet || 'historique'; administration.value = true; }
+// Fenetre « Vider les indesirables » ou « Vider la corbeille », ouverte depuis
+// la liste des dossiers : '' | 'indesirables' | 'corbeille'.
+const vidage = ref('');
+function ouvrirVidage(role) {
+  tiroir.value = false;
+  if (corbeille.value) { avis.value = t('erreur.en_cours'); return; }
+  avis.value = '';
+  vidage.value = role === 'corbeille' ? 'corbeille' : 'indesirables';
+}
+// Dossier dans lequel la carte est entree (axe Dossier en tete de pile).
+const dossierActif = computed(() => (chemin.value[0]?.axe === 'dossier' && chemin.value[0].valeur) || '');
+
+// Clic sur un dossier de la liste : l'axe Dossier passe en tete de la pile,
+// puis la carte entre dans ce dossier.
+async function allerAuDossier(nom) {
+  tiroir.value = false;
+  const voulus = ['dossier', ...axes.value.filter((a) => a !== 'dossier')];
+  if (voulus.join() !== axes.value.join()) {
+    axes.value = voulus;
+    // L'observateur de la pile remet le chemin a zero : on le laisse passer.
+    await nextTick();
+  }
+  chemin.value = [{ axe: 'dossier', valeur: nom, exclure: [], libelle: libelleDossier(nom), teinte: '' }];
+  charger();
+}
+
 // Tout changement de niveau ou de filtre passe par ici : la selection est
 // videe tout de suite (un bloc de l'ancien niveau ne doit pas rester
 // envoyable pendant le chargement), puis de nouveau a la reponse (un clic sur
 // l'ancienne carte pendant le chargement).
 async function charger() {
   const n = ++jeton;
+  versionRecherche.value++;
+  chargerDossiers();
   erreur.value = '';
   choix.value = null;
   memoire.clear();
-  const demande = { chemin: chemin.value, boite: boite.value, lecture: lecture.value };
+  const demande = { chemin: chemin.value, boite: boite.value, lecture: lecture.value, recherche: recherche.value, texte: texte.value };
   try {
-    const r = await Carte(props.compte.id, { axes: axes.value, chemin: filtres(demande.chemin), metrique: metrique.value, boite: demande.boite, lecture: demande.lecture });
+    const r = await Carte(props.compte.id, { axes: axes.value, chemin: filtres(demande.chemin), metrique: metrique.value, boite: demande.boite, lecture: demande.lecture, recherche: demande.recherche, texte: demande.texte });
     if (n !== jeton) return;
     niveau.value = r;
     contexte = demande;
@@ -100,7 +213,7 @@ async function charger() {
 // sort s'il y etait deja ; le panneau montre le dernier bloc ajoute.
 function selectionner(n, ajouter = false) {
   if (!n) { choix.value = null; return; }
-  const entree = n.message ? n : { ...n, demande: { chemin: [...filtres(contexte.chemin), filtreDe(n)], boite: contexte.boite, lecture: contexte.lecture } };
+  const entree = n.message ? n : { ...n, demande: { chemin: [...filtres(contexte.chemin), filtreDe(n)], boite: contexte.boite, lecture: contexte.lecture, recherche: contexte.recherche, texte: contexte.texte } };
   if (!ajouter || !estEnvoyable(entree)) { choix.value = entree; return; }
   const base = selection.value.length ? selection.value : (choix.value && estEnvoyable(choix.value) ? [choix.value] : []);
   const reste = base.filter((e) => e.cle !== n.cle);
@@ -138,7 +251,7 @@ function chargerDetail() {
   const n = ++jetonDetail;
   minuterie = setTimeout(async () => {
     const ch = choix.value;
-    let q = { chemin: filtres(chemin.value), boite: boite.value, lecture: lecture.value };
+    let q = { chemin: filtres(chemin.value), boite: boite.value, lecture: lecture.value, recherche: recherche.value, texte: texte.value };
     let uid = 0;
     if (ch && ch.message) uid = ch.uid;
     else if (ch?.demande && !(ch.autres && niveau.value.axe === 'message')) q = ch.demande;
@@ -161,7 +274,7 @@ function entrer(noeud) {
   if (!noeud) return;
   // Double-clic sur un message : rien a ouvrir dans la carte, on montre son
   // detail (et le panneau s'il etait masque).
-  if (noeud.message) { selectionner(noeud); detailVisible.value = true; return; }
+  if (noeud.message) { selectionner(noeud); montrerDetail(); return; }
   if (niveau.value.axe === 'message') return;
   if (noeud.autres && !noeud.exclure?.length) return;
   // Depuis le chemin du niveau affiche, pas depuis l'etat courant.
@@ -172,7 +285,113 @@ function entrer(noeud) {
 // Clic sur une ligne de la liste : son detail a droite (panneau affiche).
 function choisirMessage(l) {
   choix.value = { message: true, uid: l.uid, cle: String(l.uid), libelle: l.objet || t('carte.sansObjet'), taille: l.taille, nombre: 1 };
-  detailVisible.value = true;
+  montrerDetail();
+}
+
+// Ecran etroit : pas de double-clic. Un appui choisit le bloc (la bande sous
+// la carte le decrit), un second appui sur le meme bloc y entre.
+function toucher(n, ajouter = false) {
+  if (etroit.value && n && !ajouter && selection.value.length <= 1 && choix.value && choix.value.cle === n.cle) { entrer(n); return; }
+  selectionner(n, ajouter);
+}
+// Le bloc choisi s'ouvre (bouton « Ouvrir » de la bande) : il n'est ni un
+// message, ni le reste « autres » sans contenu a detailler.
+const ouvrable = computed(() => {
+  const c = choix.value;
+  return !!c && !c.message && niveau.value?.axe !== 'message' && !(c.autres && !c.exclure?.length);
+});
+// Ce que la bande decrit : le bloc choisi, sinon le niveau affiche.
+const bande = computed(() => {
+  const c = choix.value || niveau.value;
+  return c ? { taille: c.taille || 0, nombre: c.nombre || 0 } : null;
+});
+
+// Actions sur des messages d'une boite Outlook (clic droit sur une ligne ou
+// bouton « Actions » de la selection) : le menu, puis la fenetre de l'action
+// choisie (courrier indesirable, desinscription, blocage des expediteurs).
+const menu = ref(null); // { uids, x, y, ligne }
+const actions = ref(null); // { type, uids }
+// Fenetre « Signaler a Signal Spam » : { uids } (null : fermee).
+const signalement = ref(null);
+// Ecran Newsletters : '' (ferme), 'expediteurs' ou 'bloques' (onglet ouvert).
+const lettres = ref('');
+// avisBlocages : texte de l'avis « des messages attendent une confirmation » ;
+// tant que c'est lui qui est affiche, il propose d'ouvrir l'onglet Bloques.
+const avisBlocages = ref('');
+function reglerSynchroAuto(active) {
+  DefinirSynchroAuto(active).then(() => emit('recharger')).catch((e) => { avis.value = String(e); });
+}
+const demandeApercu = ref(0);
+const entreesMenu = computed(() => {
+  const m = menu.value;
+  if (!m) return [];
+  const e = [];
+  if (m.ligne) e.push({ cle: 'apercu', libelle: t('apercu.afficher') });
+  e.push({ cle: 'purgatoire', libelle: t('purgatoire.envoyer') });
+  // Ce qui ecrit dans la boite ou agit en son nom : seulement pour une
+  // boite ou les ecritures sont ouvertes (Outlook, ou boite IMAP dont le
+  // serveur designe sa corbeille).
+  if (microsoft.value) {
+    e.push({ cle: 'indesirables', libelle: t('actions.indesirables.menu') });
+    e.push({ cle: 'desinscription', libelle: t('actions.desinscription.menu') });
+    e.push({ cle: 'blocage', libelle: t(m.ligne ? 'blocages.menu1' : 'blocages.menu') });
+  }
+  // Signaler ne fait que lire la boite : propose a toute boite a dossiers.
+  e.push({ cle: 'signalement', libelle: t('signalement.menu') });
+  return e;
+});
+const titreMenu = computed(() => {
+  const m = menu.value;
+  if (!m) return '';
+  return m.ligne ? (m.ligne.objet || t('carte.sansObjet')) : t(m.uids.length > 1 ? 'liste.selection' : 'liste.selection1', { n: fmtNombre(m.uids.length) });
+});
+function ouvrirMenu(m) {
+  if (!dossiers.value || revue.value || !m.uids.length) return;
+  menu.value = m;
+}
+// Raccourcis de la barre du bas (ecran etroit, lignes cochees) : les actions
+// du menu les plus courantes, lancees sans passer par lui.
+const raccourcis = computed(() => {
+  if (!dossiers.value) return [];
+  const r = [];
+  if (microsoft.value) r.push({ cle: 'indesirables', libelle: t('tel.barre.indesirables') });
+  r.push({ cle: 'signalement', libelle: t('tel.barre.signalement') });
+  return r;
+});
+function agirDirect(cle, uids) {
+  if (!dossiers.value || revue.value || !uids?.length) return;
+  menu.value = { uids, x: 0, y: 0, ligne: null };
+  choisirAction(cle);
+}
+async function choisirAction(cle) {
+  const m = menu.value;
+  menu.value = null;
+  if (!m) return;
+  if (cle === 'apercu') {
+    // Comme un clic sur « Afficher le message » du panneau : la preference
+    // d'abord, pour un apercu qui n'est pas encore affiche (il la lit en
+    // arrivant) ; la demande ensuite, pour celui qui l'est deja.
+    ecrirePref('purgatorius.apercu', true);
+    choisirMessage(m.ligne);
+    await nextTick();
+    demandeApercu.value++;
+  } else if (cle === 'purgatoire') {
+    envoyerUids(m.uids);
+  } else if (corbeille.value) {
+    avis.value = t('erreur.en_cours');
+  } else if (cle === 'signalement') {
+    avis.value = '';
+    signalement.value = { uids: m.uids };
+  } else {
+    avis.value = '';
+    actions.value = { type: cle, uids: m.uids };
+  }
+}
+// La fenetre des actions a change la boite (messages partis au courrier
+// indesirable : la synchro lancee cote Go les y retrouve) ou le Purgatoire.
+function apresActions(deplaces) {
+  apresChangement();
+  if (deplaces) relancer(props.compte.id);
 }
 
 // Purgatoire : jauges, envoi (lignes, message ou bloc entier) et annulation du
@@ -188,8 +407,26 @@ const envoyable = computed(() => {
   return !aLaRacine.value && niveau.value?.nombre > 0;
 });
 
+// Boite Outlook : le Purgatoire par dossier et le contenu de la corbeille,
+// pour la mise a la corbeille a cocher et le vidage (null pour Gmail).
+const apercuOutlook = ref(null);
+// microsoft : boite Outlook, la seule boite a dossiers dans laquelle on ecrit.
+// dossiers : boite lue dossier par dossier, Outlook ou IMAP generique.
+const microsoft = computed(() => ecritOutlook(props.compte));
+const dossiers = computed(() => aDossiers(props.compte));
+// Les composants qui ne recoivent que l'identifiant du compte choisissent
+// leurs textes d'apres le compte affiche.
+watch(() => props.compte, (c) => definirCourant(c), { immediate: true });
+
 async function chargerPurgatoire() {
-  try { etatPurgatoire.value = await EtatPurgatoire(props.compte.id); } catch (e) { erreur.value = String(e); }
+  const id = props.compte.id;
+  try {
+    const etat = await EtatPurgatoire(id);
+    const apercu = microsoft.value ? await ApercuCorbeilleOutlook(id) : null;
+    if (props.compte.id !== id) return;
+    etatPurgatoire.value = etat;
+    apercuOutlook.value = apercu;
+  } catch (e) { erreur.value = String(e); }
 }
 
 // Avis (une information, pas une erreur), ferme a la main : bloc change avant
@@ -209,6 +446,9 @@ async function verifierMisDeCote() {
 }
 
 function apresChangement() {
+  // Ecran etroit : ce que le detail montrait vient de changer (envoi au
+  // Purgatoire, retrait) ; on revient a la carte ou a la liste.
+  if (!revue.value) detailOuvert.value = false;
   versionListe.value++;
   charger();
   chargerPurgatoire();
@@ -231,7 +471,7 @@ async function envoyerChoix() {
   const n = choix.value;
   if (!n) {
     if (aLaRacine.value || !niveau.value) return;
-    envoyerBloc({ chemin: filtres(contexte.chemin), boite: contexte.boite, lecture: contexte.lecture }, niveau.value);
+    envoyerBloc({ chemin: filtres(contexte.chemin), boite: contexte.boite, lecture: contexte.lecture, recherche: contexte.recherche, texte: contexte.texte }, niveau.value);
     return;
   }
   if (n.message) { envoyerUids([n.uid]); return; }
@@ -295,6 +535,7 @@ const revue = ref(false);
 const retrait = ref(null); // dernier lot retire { uids, nombre, taille }
 
 function basculerRevue() {
+  detailOuvert.value = false;
   revue.value = !revue.value;
   envoi.value = null;
   retrait.value = null;
@@ -306,6 +547,7 @@ async function retirer(appel) {
     const lot = await appel();
     if (!lot.nombre) return;
     retrait.value = lot;
+    detailOuvert.value = false; // ecran etroit : l'annonce du retrait est dans la liste
     apresChangement();
   } catch (e) { erreur.value = String(e); }
 }
@@ -325,21 +567,41 @@ async function annulerRetrait() {
 // affiche est transmis : un Purgatoire qui a change n'est pas envoye). Les
 // messages partis sortent de la carte ; ce qui reste apres une interruption
 // est toujours au Purgatoire.
+// Boite Outlook : seuls les dossiers coches partent (choix : { dossiers,
+// attendu }, voir CorbeilleOutlook).
 const corbeille = ref(null); // avancement { etape, faits, total } pendant l'operation
 
-async function mettreALaCorbeille() {
+async function mettreALaCorbeille(choix) {
   const id = props.compte.id;
-  const attendu = etatPurgatoire.value?.nombre || 0;
-  if (!attendu || corbeille.value) return;
+  const ms = microsoft.value;
+  const attendu = ms ? (choix?.attendu || 0) : (etatPurgatoire.value?.nombre || 0);
+  if (!attendu || corbeille.value || lectureSeule(props.compte)) return;
   corbeille.value = { etape: 'verification', faits: 0, total: attendu };
   avis.value = '';
   retrait.value = null;
   let r = null;
   let echec = '';
-  try { r = await MettreALaCorbeille(id, attendu); } catch (e) { echec = String(e); }
+  try { r = ms ? await MettreALaCorbeilleOutlook(id, choix.dossiers, attendu) : await MettreALaCorbeille(id, attendu); } catch (e) { echec = String(e); }
   // Deja lancee (depuis un ecran precedent) : on suit celle-la.
   if (r?.code === 'en_cours') { reprendreCorbeille(); return; }
-  terminerCorbeille(id, r, echec);
+  terminerCorbeille(id, r, echec, false);
+}
+
+// Vidage de la corbeille d'une boite Outlook : suppression definitive de ce
+// que la corbeille contenait a la derniere synchro (le nombre confirme est
+// transmis : une corbeille qui a change n'est pas videe).
+async function viderCorbeille(choix) {
+  const id = props.compte.id;
+  const attendu = choix?.attendu || 0;
+  if (!microsoft.value || !attendu || corbeille.value) return;
+  corbeille.value = { etape: 'verification', faits: 0, total: attendu };
+  avis.value = '';
+  retrait.value = null;
+  let r = null;
+  let echec = '';
+  try { r = await ViderCorbeilleOutlook(id, attendu); } catch (e) { echec = String(e); }
+  if (r?.code === 'en_cours') { reprendreCorbeille(); return; }
+  terminerCorbeille(id, r, echec, true);
 }
 
 // L'operation continue cote Go si l'ecran est quitte. Un ecran recree (ou
@@ -350,28 +612,35 @@ async function reprendreCorbeille() {
   try {
     const p = await CorbeilleEnCours(id);
     if (props.compte.id !== id) return;
-    corbeille.value = p.etape ? { etape: p.etape, faits: p.faits, total: p.total } : null;
+    // Un deplacement au courrier indesirable n'est pas une mise a la corbeille.
+    corbeille.value = p.etape && !horsCorbeille(p.action) ? { etape: p.etape, faits: p.faits, total: p.total } : null;
   } catch (_) { /* l'avancement n'est qu'une information */ }
 }
 
 // terminerCorbeille : une seule fois par operation (retour de l'appel ou
 // evenement de fin, le premier arrive), et seulement pour le compte affiche.
-function terminerCorbeille(id, r, echec) {
+// vidage : c'etait le vidage de la corbeille d'une boite Outlook.
+function terminerCorbeille(id, r, echec, vidage) {
   if (props.compte.id !== id || !corbeille.value) return;
   corbeille.value = null;
   // Rechargement d'abord : il efface l'erreur affichee, pas celle qui suit.
   apresChangement();
   if (echec) { erreur.value = echec; return; }
-  if (r.code === 'ecart') { avis.value = t('corbeille.ecart'); return; }
+  if (r.code === 'ecart') { avis.value = t(vidage ? 'corbeille.ecartVidage' : 'corbeille.ecart'); return; }
+  const ms = microsoft.value;
+  // Les messages deplaces reapparaissent dans la corbeille a la synchro, deja
+  // lancee cote Go : on l'affiche au pied du flanc.
+  if (ms && (r.deplaces || r.absents)) relancer(id);
   const morceaux = [];
-  if (r.deplaces) morceaux.push(t(r.deplaces > 1 ? 'corbeille.faite' : 'corbeille.faite1', { n: fmtNombre(r.deplaces), taille: fmtTaille(r.taille) }));
+  const fait = vidage ? 'corbeille.videe' : ms ? 'corbeille.faiteMs' : 'corbeille.faite';
+  if (r.deplaces) morceaux.push(tf(r.deplaces > 1 ? fait : fait + '1', { n: fmtNombre(r.deplaces), taille: fmtTaille(r.taille) }));
   if (r.absents) morceaux.push(t('corbeille.absents', { n: fmtNombre(r.absents) }));
-  if (r.ambigus) morceaux.push(t('corbeille.ambigus', { n: fmtNombre(r.ambigus) }));
-  if (r.refuses) morceaux.push(t('corbeille.refuses', { n: fmtNombre(r.refuses) }));
+  if (r.ambigus) morceaux.push(t(ms ? 'corbeille.ambigusMs' : 'corbeille.ambigus', { n: fmtNombre(r.ambigus) }));
+  if (r.refuses) morceaux.push(tf(ms ? 'corbeille.refusesMs' : 'corbeille.refuses', { n: fmtNombre(r.refuses) }));
   avis.value = morceaux.join(' ');
   if (r.code) {
-    const message = r.code === 'autre' ? t('erreur.autre', { detail: r.detail }) : t('erreur.' + r.code);
-    erreur.value = t('corbeille.interrompue', { message });
+    const message = texteErreurSynchro(props.compte, r.code, r.detail);
+    erreur.value = t(vidage ? 'corbeille.vidageInterrompu' : 'corbeille.interrompue', { message });
   }
 }
 
@@ -400,18 +669,26 @@ function raccourciEnvoi(ev) {
 }
 
 function touche(ev) {
+  // Fenetre des actions, ecran Newsletters ou menu ouverts : ils ont le clavier.
+  if (actions.value || lettres.value || vidage.value || administration.value || signalement.value) return;
+  if (menu.value) { if (ev.key === 'Escape') menu.value = null; return; }
   if (raccourciEnvoi(ev)) return;
   if (ev.key !== 'Escape') return;
-  if (revue.value) basculerRevue();
+  if (detailOuvert.value) detailOuvert.value = false;
+  else if (tiroir.value) tiroir.value = false;
+  else if (revue.value) basculerRevue();
   else if (choix.value) choix.value = null;
   else if (chemin.value.length) remonter(chemin.value.length - 1);
 }
 
 watch(choix, chargerDetail);
 watch(axes, () => { chemin.value = []; charger(); });
-watch([metrique, boite, lecture], charger);
-watch(() => props.compte.id, () => { chemin.value = []; envoi.value = null; retrait.value = null; avis.value = ''; corbeille.value = null; charger(); chargerPurgatoire(); verifierMisDeCote(); reprendreCorbeille(); });
+watch([metrique, boite, lecture, recherche, texte], charger);
+watch(() => props.compte.id, () => { tiroir.value = false; detailOuvert.value = false; menu.value = null; actions.value = null; signalement.value = null; lettres.value = ''; vidage.value = ''; administration.value = false; ajusterAxes(); chemin.value = []; recherche.value = ''; texte.value = false; envoi.value = null; retrait.value = null; avis.value = ''; corbeille.value = null; charger(); chargerPurgatoire(); verifierMisDeCote(); reprendreCorbeille(); });
 watch(chemin, () => { envoi.value = null; });
+// Ecran etroit : un avis ou une erreur s'affiche au-dessus de la carte ; le
+// detail en plein ecran s'efface pour le laisser voir.
+watch([erreur, avis], ([e, a]) => { if (e || a) detailOuvert.value = false; });
 
 // Synchro en arriere-plan (voir synchroAuto.js) : la carte reste affichee,
 // le pied du flanc montre l'avancement ; a la fin, la carte n'est rechargee
@@ -442,13 +719,24 @@ const messageFond = computed(() => {
   const f = fond.value;
   if (!f) return '';
   if (f.etat === 'encours') return f.total ? t('synchro.fondNouveaux', { n: fmtNombre(f.faits), total: fmtNombre(f.total) }) : t('synchro.fond');
-  return t('synchro.fondErreur', { message: f.code === 'autre' ? t('erreur.autre', { detail: f.detail }) : t('erreur.' + f.code) });
+  return t('synchro.fondErreur', { message: texteErreurSynchro(props.compte, f.code, f.detail) });
 });
 
 function ecouterSynchro() {
   const pourMoi = (ev) => ev.compte === props.compte.id;
   desabonnements.push(EventsOn('synchro:progression', (ev) => {
-    if (pourMoi(ev) && fond.value?.etat === 'encours' && ev.etape === 'entetes') fond.value = { ...fond.value, faits: ev.faits, total: ev.total };
+    if (!pourMoi(ev)) return;
+    // Synchro lancee ailleurs (automatique, toutes les heures) : on la montre.
+    if (!fond.value || fond.value.etat === 'erreur') fond.value = { etat: 'encours', faits: 0, total: 0 };
+    if (fond.value.etat === 'encours' && ev.etape === 'entetes') fond.value = { ...fond.value, faits: ev.faits, total: ev.total };
+  }));
+  // Les expediteurs bloques viennent d'etre appliques (apres une synchro).
+  // L'ecran Newsletters, s'il est ouvert, l'annonce lui-meme.
+  desabonnements.push(EventsOn('blocages:fin', (ev) => {
+    if (!pourMoi(ev)) return;
+    const texte = texteBlocages(ev, texteErreurAction);
+    if (ev.enAttente && !ev.code) avisBlocages.value = texte;
+    if (texte && (!lettres.value || ev.enAttente)) avis.value = texte;
   }));
   desabonnements.push(EventsOn('synchro:terminee', (ev) => {
     if (!pourMoi(ev)) return;
@@ -463,10 +751,43 @@ function ecouterSynchro() {
   desabonnements.push(EventsOn('synchro:vidage', (ev) => { if (pourMoi(ev)) emit('recharger'); }));
   desabonnements.push(EventsOn('purgatoire:misdecote', (ev) => { if (pourMoi(ev)) verifierMisDeCote(); }));
   desabonnements.push(EventsOn('corbeille:progression', (ev) => { if (pourMoi(ev) && corbeille.value) corbeille.value = { etape: ev.etape, faits: ev.faits, total: ev.total }; }));
-  desabonnements.push(EventsOn('corbeille:fin', (ev) => { if (pourMoi(ev)) terminerCorbeille(ev.compte, ev.resultat, ''); }));
+  desabonnements.push(EventsOn('corbeille:fin', (ev) => {
+    if (!pourMoi(ev)) return;
+    // Courrier indesirable : la fenetre des actions rend compte ; si elle
+    // n'est plus la (ecran quitte puis retrouve), la carte se met a jour.
+    if (ev.action === 'indesirables') { if (!actions.value) apresActions(ev.resultat?.deplaces || ev.resultat?.absents); return; }
+    // Expediteurs bloques : l'evenement blocages:fin en rend compte, et la
+    // synchro de rattrapage met la carte a jour.
+    if (horsCorbeille(ev.action)) return;
+    terminerCorbeille(ev.compte, ev.resultat, '', !!ev.vidage);
+  }));
 }
 
 watch(() => props.compte.id, () => { fond.value = null; synchroAuto(); });
+
+// Retour a un ecran large (telephone tourne, fenetre agrandie) : le tiroir et
+// le detail en plein ecran n'existent plus.
+watch(etroit, (v) => { if (!v) { tiroir.value = false; detailOuvert.value = false; } });
+
+// Bouton Retour du telephone (version web sur ecran etroit, voir retour.js) :
+// il referme ce qui est ouvert, du plus recent au plus ancien, puis remonte
+// dans la carte. Une fenetre se ferme par sa propre touche Echap : elle seule
+// sait si une operation en cours l'en empeche.
+const fenetreOuverte = computed(() => !!(actions.value || signalement.value || lettres.value || vidage.value || administration.value));
+function profondeurRetour() {
+  return (menu.value ? 1 : 0) + (fenetreOuverte.value ? 1 : 0) + (menuCompte.value ? 1 : 0) + (detailOuvert.value ? 1 : 0)
+    + (tiroir.value ? 1 : 0) + (revue.value ? 1 : 0) + chemin.value.length;
+}
+function reculer() {
+  if (menu.value) menu.value = null;
+  else if (fenetreOuverte.value) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  else if (menuCompte.value) menuCompte.value = '';
+  else if (detailOuvert.value) detailOuvert.value = false;
+  else if (tiroir.value) tiroir.value = false;
+  else if (revue.value) basculerRevue();
+  else if (chemin.value.length) remonter(chemin.value.length - 1);
+}
+const oublierRetour = declarerRetour(profondeurRetour, reculer);
 
 onMounted(() => {
   charger();
@@ -479,13 +800,14 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', touche);
+  oublierRetour();
   desabonnements.forEach((f) => f());
 });
 
 // Teinte d'un bloc du niveau affiche (meme regle que la carte).
 function teinteDe(noeud) {
   if (!noeud || noeud.message) return '';
-  const rang = chemin.value.length ? (affiche.value?.noeuds || []).findIndex((n) => n.cle === noeud.cle) : -1;
+  const rang = parRang(chemin.value.length > 0) ? (affiche.value?.noeuds || []).findIndex((n) => n.cle === noeud.cle) : -1;
   return couleurBloc(noeud, rang);
 }
 // Teinte du panneau : le bloc choisi, sinon le bloc dans lequel on est entre.
@@ -511,12 +833,22 @@ const part = computed(() => {
 
 <template>
   <div class="coque">
-    <nav v-show="flancVisible" id="flanc" class="flanc" :aria-label="t('compte.comptes')">
-      <div class="marque"><Logo :taille="20" /><span>Purgatorius</span></div>
+    <button type="button" class="bascule admin" aria-haspopup="dialog" :aria-label="t('admin.titre')" :title="t('admin.titre')" @click="ouvrirAdministration('historique')">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z" /></svg>
+    </button>
+    <!-- Ecran etroit : la colonne de gauche est un tiroir, ouvert par le bouton
+         de la barre du haut et referme par son voile, sa croix ou un choix. -->
+    <div v-if="etroit && tiroir" class="voile-tiroir" aria-hidden="true" @click="tiroir = false" />
+    <nav v-show="etroit ? tiroir : flancVisible" id="flanc" ref="flancEl" class="flanc" :aria-label="t('compte.comptes')">
+      <div class="marque"><Logo :taille="20" /><span>Purgatorius</span>
+        <button v-if="etroit" type="button" class="bascule fermer-tiroir" :aria-label="t('tel.fermerMenu')" @click="tiroir = false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
       <section>
         <h2>{{ t('compte.comptes') }}</h2>
         <div v-for="c in etat.comptes" :key="c.id" class="rangee" :class="{ actif: c.id === compte.id }" @contextmenu.prevent="menuCompte = c.id">
-          <button type="button" class="ligne-compte" :aria-pressed="c.id === compte.id" @click="$emit('choisir', c.id)">
+          <button type="button" class="ligne-compte" :aria-pressed="c.id === compte.id" @click="tiroir = false; $emit('choisir', c.id)">
             <span class="point" :style="{ background: c.couleur }" aria-hidden="true" />
             <span class="textes"><span class="nom">{{ c.nom }}</span><span class="adresse">{{ c.adresse }}</span></span>
           </button>
@@ -525,35 +857,46 @@ const part = computed(() => {
           </button>
           <MenuCompte v-if="menuCompte === c.id" :compte="c" @fermer="menuCompte = ''" @modifie="apresMenu" @supprime="apresMenu" />
         </div>
-        <button type="button" class="ajouter" @click="$emit('ajouter')">
+        <button type="button" class="ajouter" @click="tiroir = false; $emit('ajouter')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           {{ t('compte.ajouter') }}
         </button>
       </section>
-      <section v-if="!revue">
-        <h2>{{ t('carte.surface') }}</h2>
+      <ListeDossiers v-if="!revue && dossiersOutlook.length" :lignes="dossiersOutlook" :actif="dossierActif" :vidable="indesirablesAVider" :vidable-corbeille="corbeilleAVider" @choisir="allerAuDossier" @vider="ouvrirVidage" />
+      <p v-if="!revue && lectureSeule(compte)" class="lecture-seule">{{ t('imap.lectureSeule') }}</p>
+      <section v-if="!revue && microsoft">
+        <button type="button" class="ajouter" aria-haspopup="dialog" @click="tiroir = false; lettres = 'expediteurs'">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 8l9 6 9-6" /></svg>
+          {{ t('lettres.titre') }}
+        </button>
+      </section>
+      <!-- Reglages de la carte : quatre sections repliables, serrees entre elles
+           pour que la colonne tienne dans la fenetre une fois repliees. -->
+      <div v-if="!revue" class="replis">
+      <SectionRepliable cle="surface" :titre="t('carte.surface')" :resume="t(metrique === 'nombre' ? 'carte.nombre' : 'carte.taille')">
         <div class="segments" role="radiogroup" :aria-label="t('carte.surface')">
           <button type="button" role="radio" :aria-checked="metrique === 'taille'" @click="metrique = 'taille'">{{ t('carte.taille') }}</button>
           <button type="button" role="radio" :aria-checked="metrique === 'nombre'" @click="metrique = 'nombre'">{{ t('carte.nombre') }}</button>
         </div>
-      </section>
-      <section v-if="!revue">
-        <h2>{{ t('carte.boite') }}</h2>
+      </SectionRepliable>
+      <SectionRepliable cle="boite" :titre="t('carte.boite')" :resume="t(boite === 'recu' ? 'boite.recus' : boite === 'envoye' ? 'boite.envoyes' : 'boite.tous')">
         <div class="segments trois" role="radiogroup" :aria-label="t('carte.boite')">
           <button type="button" role="radio" :aria-checked="boite === ''" @click="boite = ''">{{ t('boite.tous') }}</button>
           <button type="button" role="radio" :aria-checked="boite === 'recu'" @click="boite = 'recu'">{{ t('boite.recus') }}</button>
           <button type="button" role="radio" :aria-checked="boite === 'envoye'" @click="boite = 'envoye'">{{ t('boite.envoyes') }}</button>
         </div>
-      </section>
-      <section v-if="!revue">
-        <h2>{{ t('lecture.titre') }}</h2>
+      </SectionRepliable>
+      <SectionRepliable cle="lecture" :titre="t('lecture.titre')" :resume="t(lecture === 'nonlu' ? 'lecture.nonlus' : lecture === 'lu' ? 'lecture.lus' : 'lecture.tous')">
         <div class="segments trois" role="radiogroup" :aria-label="t('lecture.titre')">
           <button type="button" role="radio" :aria-checked="lecture === ''" @click="lecture = ''">{{ t('lecture.tous') }}</button>
           <button type="button" role="radio" :aria-checked="lecture === 'nonlu'" @click="lecture = 'nonlu'">{{ t('lecture.nonlus') }}</button>
           <button type="button" role="radio" :aria-checked="lecture === 'lu'" @click="lecture = 'lu'">{{ t('lecture.lus') }}</button>
         </div>
-      </section>
-      <PileAxes v-if="!revue" v-model="axes" />
+      </SectionRepliable>
+      <SectionRepliable cle="axes" :titre="t('axes.titre')" :resume="axes.map((a) => t('axe.' + a)).join(' › ')">
+        <PileAxes v-model="axes" :disponibles="axesDisponibles" sans-titre @deplie="montrerBasDuFlanc" />
+      </SectionRepliable>
+      </div>
       <div class="pied">
         <span v-if="fond?.etat === 'encours'" class="aide fond" role="status">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="32 18" /></svg>
@@ -561,15 +904,28 @@ const part = computed(() => {
         </span>
         <span v-else-if="fond?.etat === 'erreur'" class="aide fond-erreur" role="alert">{{ messageFond }}</span>
         <span v-else class="aide">{{ t('compte.derniere', { date: fmtDate(compte.derniereSynchro) }) }}</span>
-        <button type="button" class="btn btn-secondaire" @click="$emit('synchroniser')">{{ t('compte.resynchroniser') }}</button>
+        <!-- Acces Microsoft expire : resynchroniser ne servirait a rien, le
+             bouton mene a la reconnexion du compte, deja remplie. -->
+        <button v-if="fond?.etat === 'erreur' && fond.code === 'ms_reconnexion'" type="button" class="btn btn-principal"
+          @click="tiroir = false; $emit('reconnecter')">{{ t('ms.reconnecter') }}</button>
+        <button v-else type="button" class="btn btn-secondaire" @click="tiroir = false; $emit('synchroniser')">{{ t('compte.resynchroniser') }}</button>
+        <label class="auto"><input type="checkbox" :checked="etat.synchroAuto" @change="reglerSynchroAuto($event.target.checked)"> {{ t('compte.synchroAuto.' + reglages.periodeSynchro) }}</label>
       </div>
     </nav>
-    <main>
+    <main :class="{ 'sans-detail': !detailVisible }">
       <div class="entete">
-        <span v-if="!flancVisible" class="marque marque-entete"><Logo :taille="20" /><span>Purgatorius</span></span>
-        <button type="button" class="bascule" aria-controls="flanc" :aria-expanded="flancVisible" :aria-label="t(flancVisible ? 'panneaux.masquerFlanc' : 'panneaux.afficherFlanc')" :title="t(flancVisible ? 'panneaux.masquerFlanc' : 'panneaux.afficherFlanc')" @click="flancVisible = !flancVisible">
+        <span v-if="!flancVisible && !etroit" class="marque marque-entete"><Logo :taille="20" /><span>Purgatorius</span></span>
+        <button v-if="etroit" type="button" class="bascule menu-tel" aria-controls="flanc" :aria-expanded="tiroir" :aria-label="t('tel.menu')" @click="tiroir = true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <button v-else type="button" class="bascule" aria-controls="flanc" :aria-expanded="flancVisible" :aria-label="t(flancVisible ? 'panneaux.masquerFlanc' : 'panneaux.afficherFlanc')" :title="t(flancVisible ? 'panneaux.masquerFlanc' : 'panneaux.afficherFlanc')" @click="flancVisible = !flancVisible">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /><path v-if="flancVisible" d="M5.5 8h1M5.5 11h1M5.5 14h1" stroke-linecap="round" /></svg>
         </button>
+        <!-- Ecran etroit : les memes blocs, en carte ou en liste. -->
+        <div v-if="etroit && !revue && niveau && !enListe" class="segments vue-blocs" role="radiogroup" :aria-label="t('tel.vue')">
+          <button type="button" role="radio" :aria-checked="!listeBlocs" @click="listeBlocs = false">{{ t('tel.vue.carte') }}</button>
+          <button type="button" role="radio" :aria-checked="listeBlocs" @click="listeBlocs = true">{{ t('tel.vue.liste') }}</button>
+        </div>
         <div class="titre">
           <div v-if="revue" class="ligne-titre">
             <button type="button" class="retour" :aria-label="t('revue.retourCarte')" @click="basculerRevue">
@@ -596,33 +952,88 @@ const part = computed(() => {
         </span>
         <span class="droite">
           <BoutonPurgatoire :etat="etatPurgatoire" :actif="revue" @deposer="envoyerUids" @ouvrir="basculerRevue" />
-          <button type="button" class="bascule" aria-controls="detail" :aria-expanded="detailVisible" :aria-label="t(detailVisible ? 'panneaux.masquerDetail' : 'panneaux.afficherDetail')" :title="t(detailVisible ? 'panneaux.masquerDetail' : 'panneaux.afficherDetail')" @click="detailVisible = !detailVisible">
+          <button v-if="!etroit" type="button" class="bascule" aria-controls="detail" :aria-expanded="detailVisible" :aria-label="t(detailVisible ? 'panneaux.masquerDetail' : 'panneaux.afficherDetail')" :title="t(detailVisible ? 'panneaux.masquerDetail' : 'panneaux.afficherDetail')" @click="detailVisible = !detailVisible">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" /><path v-if="detailVisible" d="M17.5 8h1M17.5 11h1M17.5 14h1" stroke-linecap="round" /></svg>
           </button>
         </span>
       </div>
+      <div v-if="!revue" class="rang-recherche">
+        <RechercheMessages v-model="recherche" v-model:texte="texte" :compte-id="compte.id" :microsoft="dossiers" :boite="boite" :lecture="lecture"
+          :version="versionRecherche" :ailleurs="chemin.length > 0" @racine="remonter(0)" />
+        <!-- Ecran large : les memes blocs, en carte ou en liste. Ici plutot que
+             dans la barre du haut, qui n'a pas la place dans une fenetre etroite. -->
+        <div v-if="!etroit && niveau && !enListe" class="segments vue-blocs" role="radiogroup" :aria-label="t('tel.vue')">
+          <button type="button" role="radio" :aria-checked="!listeBlocs" @click="listeBlocs = false">{{ t('tel.vue.carte') }}</button>
+          <button type="button" role="radio" :aria-checked="listeBlocs" @click="listeBlocs = true">{{ t('tel.vue.liste') }}</button>
+        </div>
+      </div>
       <p v-if="erreur" class="erreur" role="alert">{{ erreur }}</p>
       <div v-if="avis" class="avis" role="status">
         <span>{{ avis }}</span>
+        <button v-if="avis === avisBlocages" type="button" class="annuler" @click="lettres = 'bloques'; avis = ''">{{ t('blocages.voir') }}</button>
         <button type="button" class="annuler" @click="avis = ''">{{ t('commun.compris') }}</button>
       </div>
       <div class="carte">
-        <ListeMessages v-if="revue" key="revue" purgatoire :compte-id="compte.id" :chemin="[]"
+        <ListeMessages v-if="revue" key="revue" purgatoire :compte-id="compte.id" :fournisseur="compte.fournisseur" :chemin="[]"
           :version="versionListe" :envoi="retrait" @retirer="retirerUids" @annuler="annulerRetrait" />
-        <ListeMessages v-else-if="niveau && niveau.axe === 'message'" ref="refListe" key="liste" :compte-id="compte.id" :chemin="filtres(chemin)" :boite="boite" :lecture="lecture"
-          :choisi="choix?.uid || 0" :version="versionListe" :envoi="envoi" @choisir="choisirMessage" @envoyer="envoyerUids" @annuler="annulerEnvoi" />
-        <CarteCanvas v-else-if="affiche" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="selectionner" @entrer="entrer" @taille="aire = $event" />
+        <ListeMessages v-else-if="niveau && niveau.axe === 'message'" ref="refListe" key="liste" :compte-id="compte.id" :fournisseur="compte.fournisseur" :chemin="filtres(chemin)" :boite="boite" :lecture="lecture" :recherche="recherche" :texte="texte"
+          :choisi="choix?.uid || 0" :version="versionListe" :envoi="envoi" :raccourcis="raccourcis" @choisir="choisirMessage" @envoyer="envoyerUids" @annuler="annulerEnvoi" @actions="ouvrirMenu" @action="agirDirect" />
+        <ListeBlocs v-else-if="affiche && blocsEnListe" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="toucher" @entrer="entrer" />
+        <CarteCanvas v-else-if="affiche" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="toucher" @entrer="entrer" @taille="aire = $event" />
+      </div>
+      <!-- Ecran etroit : la bande decrit le bloc choisi (ou le niveau) et porte
+           ce que le panneau de droite offre sur un ecran large. -->
+      <div v-if="etroit && revue" class="bande">
+        <div class="bande-texte">
+          <span class="bande-nom">{{ t('purgatoire.titre') }}</span>
+          <span v-if="etatPurgatoire" class="mono bande-valeurs">{{ fmtTaille(etatPurgatoire.taille) }} · {{ t('carte.nbMessages', { n: fmtNombre(etatPurgatoire.nombre) }) }}</span>
+        </div>
+        <div class="bande-boutons">
+          <button type="button" class="btn btn-principal" aria-controls="detail" @click="detailOuvert = true">{{ t('tel.bilan') }}</button>
+        </div>
+      </div>
+      <div v-else-if="etroit && niveau && !enListe && bande" class="bande">
+        <div class="bande-texte">
+          <span class="bande-nom"><span v-if="teinteDetail" class="pastille" :style="{ background: teinteDetail }" aria-hidden="true" />{{ titreDetail }}</span>
+          <span class="mono bande-valeurs">{{ fmtTaille(bande.taille) }} · {{ t('carte.nbMessages', { n: fmtNombre(bande.nombre) }) }}</span>
+          <span v-if="!choix" class="aide bande-aide">{{ t('tel.aide') }}</span>
+        </div>
+        <div class="bande-boutons">
+          <button v-if="ouvrable" type="button" class="btn btn-secondaire" @click="entrer(choix)">{{ t('tel.ouvrir') }}</button>
+          <button type="button" class="btn btn-secondaire" aria-controls="detail" @click="detailOuvert = true">{{ t('tel.detail') }}</button>
+          <button v-if="envoyable" type="button" class="btn btn-principal" :aria-label="t('purgatoire.envoyer')" @click="envoyerChoix"><IconePurgatoire />{{ t('purgatoire.titre') }}</button>
+        </div>
       </div>
     </main>
-    <BilanPurgatoire v-if="revue" v-show="detailVisible" id="detail" :etat="etatPurgatoire" :avancement="corbeille" @vider="viderPurgatoire" @corbeille="mettreALaCorbeille" />
-    <PanneauDetail v-else v-show="detailVisible" id="detail" :detail="detail" :titre="titreDetail" :sous-titre="sousTitreDetail" :part="part"
-      :adresse="compte.adresse" :teinte="teinteDetail" :envoyable="envoyable" :cumul="cumulSelection" @envoyer="envoyerChoix" />
+    <BilanPurgatoire v-if="revue" v-show="etroit ? detailOuvert : detailVisible" id="detail" :plein="etroit" @fermer="detailOuvert = false" :etat="etatPurgatoire" :avancement="corbeille" :outlook="microsoft ? apercuOutlook : null" :lecture-seule="lectureSeule(compte)" :occupe="fond?.etat === 'encours'"
+      @vider="viderPurgatoire" @corbeille="mettreALaCorbeille" @vidage="viderCorbeille" />
+    <PanneauDetail v-else v-show="etroit ? detailOuvert : detailVisible" id="detail" :plein="etroit" @fermer="detailOuvert = false" :detail="detail" :titre="titreDetail" :sous-titre="sousTitreDetail" :part="part"
+      :adresse="compte.adresse" :fournisseur="compte.fournisseur" :compte-id="compte.id" :uid="choix?.message ? choix.uid : 0" :demande-apercu="demandeApercu" :teinte="teinteDetail" :envoyable="envoyable" :cumul="cumulSelection" @envoyer="envoyerChoix" />
+    <MenuContextuel v-if="menu" :x="menu.x" :y="menu.y" :titre="titreMenu" :entrees="entreesMenu" @choisir="choisirAction" @fermer="menu = null" />
+    <ActionsMessages v-if="actions" :key="actions.type + actions.uids.length + ':' + actions.uids[0]" :compte-id="compte.id" :type="actions.type" :uids="actions.uids" @fermer="actions = null" @change="apresActions" />
+    <SignalementMessages v-if="signalement" :key="'sig' + signalement.uids.length + ':' + signalement.uids[0]" :compte-id="compte.id" :uids="signalement.uids" :ecrit="microsoft"
+      @fermer="signalement = null" @change="apresActions" @reglages="signalement = null; ouvrirAdministration('signalspam')" />
+    <Administration v-if="administration" :synchro-auto="etat.synchroAuto" :onglet="ongletAdmin" @fermer="administration = false" @change="emit('recharger')" />
+    <VidageIndesirables v-if="vidage" :key="vidage" :compte-id="compte.id" :role="vidage" @fermer="vidage = ''" @change="apresActions" />
+    <EcranLettres v-if="lettres" :compte-id="compte.id" :onglet="lettres" @fermer="lettres = ''" @change="apresActions" />
   </div>
 </template>
 
 <style scoped>
-.coque { height: 100vh; display: flex; overflow: hidden; }
-.flanc { flex: 0 0 248px; background: var(--flanc); border-right: 1px solid var(--trait); padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; }
+/* dvh : sur telephone, la hauteur reellement visible (barre d'adresse du
+   navigateur deduite) ; 100vh sert de repli a qui ne connait pas dvh. */
+.coque { position: relative; height: 100vh; height: 100dvh; display: flex; overflow: hidden; }
+/* Bouton Administration : dans le coin en haut a droite de la fenetre, sur le
+   panneau de droite s'il est affiche ; sinon la barre du haut lui laisse la
+   place. */
+.replis { display: flex; flex-direction: column; gap: 12px; }
+.admin { position: absolute; top: 8px; right: 10px; z-index: 6; width: 30px; height: 30px; }
+.sans-detail .entete { padding-right: 34px; }
+/* position: relative : la colonne contient tout ce qu'elle porte, y compris
+   ce qui est place en absolu (textes pour lecteurs d'ecran). Sans cela, un tel
+   element situe sous le bas de la fenetre agrandit la page, qui se met a
+   defiler tout entiere. */
+.flanc { position: relative; flex: 0 0 248px; background: var(--flanc); border-right: 1px solid var(--trait); padding: 16px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; }
 .marque { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: 16px; font-weight: 600; }
 section { display: flex; flex-direction: column; gap: 4px; }
 h2 { margin: 0 0 4px; padding: 0 8px; font-size: 13px; font-weight: 500; color: var(--muet); }
@@ -647,13 +1058,16 @@ h2 { margin: 0 0 4px; padding: 0 8px; font-size: 13px; font-weight: 500; color: 
 .segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: var(--releve); }
 .segments button { min-height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--sec); font-size: 13px; }
 .segments button[aria-checked="true"] { background: var(--carte); color: var(--txt); font-weight: 500; box-shadow: var(--ombre-petite); }
-.pied { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 8px; }
+/* Le pied reste visible quand le flanc defile (longue liste de dossiers). */
+.pied { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 16px; margin-bottom: -16px; position: sticky; bottom: -16px; background: var(--flanc); }
 .fond { display: inline-flex; align-items: center; gap: 8px; }
 /* Seule boucle admise (unslop) : elle signale un traitement reellement en cours. */
 .fond svg { flex-shrink: 0; animation: tourner 1s linear infinite; }
 @keyframes tourner { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .fond svg { animation: none; } }
 .fond-erreur { color: var(--erreur); }
+.auto { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sec); cursor: pointer; }
+.auto input { width: 14px; height: 14px; margin: 0; }
 main { flex: 1 1 auto; min-width: 0; padding: 16px 24px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
 .entete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 32px; flex-shrink: 0; }
 .titre { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -671,7 +1085,66 @@ h1 { margin: 0; font-size: 16px; font-weight: 500; }
 .envoi { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .annuler { min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--acc); font-size: 13px; font-weight: 500; box-shadow: inset 0 0 0 1px var(--trait); }
 .carte { flex: 1 1 auto; min-height: 0; }
+/* La recherche et, sur ecran large, le choix carte ou liste : sur un rang,
+   ou sur deux quand la colonne est trop etroite. */
+.rang-recherche { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 8px 12px; flex-shrink: 0; min-width: 0; }
+.rang-recherche > .recherche { flex: 1 1 240px; }
+.rang-recherche .vue-blocs button { min-height: 32px; }
 .erreur { margin: 0; padding: 12px; border-radius: 10px; background: var(--erreur-doux); color: var(--erreur); }
+.lecture-seule { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--releve); color: var(--sec); font-size: 12px; line-height: 18px; }
 .avis { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--releve); color: var(--txt); font-size: 13px; line-height: 20px; }
 .avis .annuler { flex-shrink: 0; }
+
+/* ---------- Ecran etroit (telephone ; voir ecran.js) ----------
+   Une colonne : la colonne de gauche est un tiroir par-dessus la carte, la
+   barre du haut tient sur deux rangs (boutons, puis fil d'Ariane), et une
+   bande sous la carte decrit le bloc choisi. */
+.voile-tiroir { position: fixed; inset: 0; z-index: 24; background: rgba(0, 0, 0, 0.32); }
+.fermer-tiroir { margin-left: auto; width: 40px; height: 40px; }
+.vue-blocs { display: inline-grid; grid-template-columns: repeat(2, auto); }
+.vue-blocs button { padding: 0 14px; }
+.bande { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--carte); box-shadow: inset 0 0 0 1px var(--trait); }
+.bande-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bande-nom { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bande-nom .pastille { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 3px; vertical-align: -1px; }
+.bande-valeurs { font-size: 12px; color: var(--sec); }
+.bande-aide { margin-top: 2px; }
+.bande-boutons { display: flex; gap: 8px; }
+.bande-boutons .btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px; gap: 6px; }
+.bande-boutons .btn-principal { flex-grow: 1.4; }
+.bande-boutons .btn svg { flex-shrink: 0; }
+:root[data-etroit] .flanc { position: fixed; top: 0; bottom: 0; left: 0; z-index: 25; flex: none; width: min(86vw, 320px); border-right: 0; padding: 12px; gap: 20px; box-shadow: 0 0 32px rgba(0, 0, 0, 0.24); overscroll-behavior: contain; }
+:root[data-etroit] .marque { min-height: 40px; }
+:root[data-etroit] .ligne-compte { min-height: 48px; }
+:root[data-etroit] .ajouter { min-height: 44px; }
+:root[data-etroit] .plus { opacity: 1; width: 40px; height: 40px; }
+:root[data-etroit] .segments button { min-height: 36px; }
+:root[data-etroit] .auto { min-height: 32px; font-size: 13px; }
+:root[data-etroit] .auto input { width: 20px; height: 20px; }
+:root[data-etroit] .pied { margin-bottom: -12px; bottom: -12px; padding-bottom: 12px; }
+:root[data-etroit] main { padding: 8px 10px 10px; gap: 10px; }
+:root[data-etroit] .entete { gap: 8px; padding-right: 44px; }
+:root[data-etroit] .admin { top: 10px; right: 8px; width: 40px; height: 40px; }
+:root[data-etroit] .menu-tel { width: 40px; height: 40px; }
+:root[data-etroit] .titre { order: 5; flex: 1 1 100%; }
+:root[data-etroit] .envoi { order: 6; flex: 1 1 100%; justify-content: space-between; }
+:root[data-etroit] .ariane { gap: 4px 8px; }
+:root[data-etroit] .ariane button { max-width: 62vw; min-height: 32px; }
+:root[data-etroit] .retour { min-height: 40px; }
+:root[data-etroit] .annuler { min-height: 40px; }
+:root[data-etroit] .avis { flex-wrap: wrap; }
+/* Peu de hauteur (telephone couche) : la carte garde une hauteur utile et la
+   colonne defile au besoin ; la bande tient sur un rang. */
+:root[data-etroit] main { overflow-y: auto; }
+:root[data-etroit] .carte { min-height: 200px; }
+@media (max-height: 480px) {
+  /* La barre du haut reste en place quand la colonne defile : le bouton
+     Administration, pose dans le coin de la fenetre, lui reste aligne. */
+  :root[data-etroit] .entete { position: sticky; top: 0; z-index: 5; margin: -8px -10px 0; padding: 8px 54px 4px 10px; background: var(--bg); }
+  :root[data-etroit] .bande { flex-direction: row; align-items: center; gap: 12px; padding: 8px 12px; }
+  :root[data-etroit] .bande-texte { flex: 1 1 auto; }
+  :root[data-etroit] .bande-aide { display: none; }
+  :root[data-etroit] .bande-boutons { flex: 0 0 auto; }
+  :root[data-etroit] .bande-boutons .btn { flex: 0 0 auto; padding: 0 14px; }
+}
 </style>

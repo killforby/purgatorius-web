@@ -17,6 +17,15 @@ func (c *Cache) Enregistrer(msgs []imap.Message) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := enregistrer(tx, msgs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// enregistrer : Enregistrer dans la transaction tx (voir aussi
+// EnregistrerDossier, pour les boites a dossiers).
+func enregistrer(tx *sql.Tx, msgs []imap.Message) error {
 	insMsg, err := tx.Prepare(`INSERT INTO messages
 		(uid, gm_msgid, gm_thrid, taille, date, lu, expediteur, nom_expediteur, hote, domaine, objet, objet_norm, pj_taille, objet_illisible,
 		 boite, destinataire)
@@ -91,7 +100,7 @@ func (c *Cache) Enregistrer(msgs []imap.Message) error {
 			}
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ActualiserDrapeaux met a jour lu, boite et libelles des messages deja en

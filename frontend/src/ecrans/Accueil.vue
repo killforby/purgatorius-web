@@ -2,6 +2,7 @@
 import Logo from '../composants/Logo.vue';
 import { DefinirLangue } from '../../wailsjs/go/app/App';
 import { langue, choisirLangue, t } from '../i18n.js';
+import { modeWeb } from '../web.js';
 
 defineEmits(['ajouter']);
 
@@ -57,7 +58,7 @@ const blocs = [
         {{ t('accueil.ajouter') }}
       </button>
       <ul class="promesses">
-        <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>{{ t('accueil.local') }}</li>
+        <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>{{ t(modeWeb ? 'accueil.local.web' : 'accueil.local') }}</li>
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>{{ t('accueil.entetes') }}</li>
         <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>{{ t('accueil.corbeille') }}</li>
       </ul>
@@ -93,4 +94,16 @@ h2 { margin: 0; font-size: 20px; font-weight: 500; }
 .promesses li { display: flex; gap: 12px; align-items: flex-start; }
 .promesses svg { flex-shrink: 0; margin-top: 2px; color: var(--muet); }
 .aide { margin: 0; line-height: 20px; }
+/* Ecran etroit (voir ecran.js) : une colonne, et le bouton d'ajout juste
+   sous le titre, avant l'apercu de la carte. */
+:root[data-etroit] .accueil { flex-direction: column; flex-wrap: nowrap; }
+:root[data-etroit] .presentation { display: contents; }
+:root[data-etroit] .marque { order: 1; padding: 56px 20px 0; }
+:root[data-etroit] .titres { order: 2; padding: 20px 20px 24px; }
+:root[data-etroit] h1 { font-size: 30px; }
+:root[data-etroit] .titres p { font-size: 16px; line-height: 24px; }
+:root[data-etroit] .commencer { order: 3; flex: 0 0 auto; padding: 24px 20px; gap: 24px; border-left: 0; border-top: 1px solid var(--trait); border-bottom: 1px solid var(--trait); }
+:root[data-etroit] .apercu { order: 4; width: auto; margin: 24px 20px; }
+:root[data-etroit] .apercu-carte { height: 160px; }
+:root[data-etroit] .langues button { min-height: 36px; }
 </style>

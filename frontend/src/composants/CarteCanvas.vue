@@ -6,12 +6,14 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { hierarchy, treemap } from 'd3-hierarchy';
 import { tuileHorizontale } from '../disposition.js';
-import { couleurBloc, encreSur } from '../couleurs.js';
+import { couleurBloc, encreSur, parRang } from '../couleurs.js';
+import { apparence } from '../apparence.js';
 import { libelleValeur, valeurMetrique } from '../axes.js';
 import { fmtNombre, fmtTaille } from '../format.js';
 import { langue } from '../i18n.js';
 import { t } from '../i18n.js';
 import { ajout, nomCommande } from '../clavier.js';
+import { etroit } from '../ecran.js';
 
 const props = defineProps({
   niveau: { type: Object, default: null },
@@ -45,13 +47,16 @@ function texteValeur(n) {
 }
 
 function disposer() {
+  // Niveau vide (recherche ou filtres sans resultat) : rien a disposer. Sans
+  // enfants, d3 ferait de la racine une feuille, qui n'est pas un bloc.
+  if (!noeuds.value.length) { blocs = []; return; }
   const racine = hierarchy({ children: noeuds.value })
     .sum((d) => (d.children ? 0 : Math.max(valeurMetrique(d, props.metrique), 0)));
   treemap().tile(tuileHorizontale).size([largeur.value, hauteur.value]).paddingInner(2).round(true)(racine);
   const rangs = new Map(noeuds.value.map((n, i) => [n, i]));
   blocs = racine.leaves().filter((f) => f.x1 - f.x0 > 0 && f.y1 - f.y0 > 0).map((f) => ({
     x: f.x0, y: f.y0, l: f.x1 - f.x0, h: f.y1 - f.y0, noeud: f.data,
-    fond: couleurBloc(f.data, props.parRang ? rangs.get(f.data) : -1),
+    fond: couleurBloc(f.data, parRang(props.parRang) ? rangs.get(f.data) : -1),
   }));
 }
 
@@ -150,6 +155,9 @@ function cliquer(ev) {
 }
 
 function doubleCliquer(ev) {
+  // Ecran etroit : on entre par un second appui sur le bloc choisi (Carte.vue),
+  // pas par un double appui, qui entrerait deux fois.
+  if (etroit.value) return;
   const i = blocSous(ev);
   if (i >= 0) emit('entrer', blocs[i].noeud);
 }
@@ -182,13 +190,16 @@ onUnmounted(() => {
 
 watch(() => [props.niveau, props.metrique], () => { survole.value = -1; rafraichir(); });
 watch(() => [props.choisi, props.choisis], dessiner);
+// Theme ou mode daltonien changes (ou le systeme passe au sombre) : les
+// teintes des blocs sont a recalculer.
+watch(() => apparence.version, rafraichir);
 </script>
 
 <template>
   <div class="cadre-carte">
     <div ref="boite" class="boite">
       <canvas ref="toile" aria-hidden="true" :style="{ cursor: curseur }" @mousemove="bouger" @mouseleave="quitter" @mousedown="ajout($event) && $event.preventDefault()" @click="cliquer" @dblclick="doubleCliquer" />
-      <div v-if="bulle" class="bulle" aria-hidden="true"
+      <div v-if="bulle && !etroit" class="bulle" aria-hidden="true"
         :style="{ left: bulle.x + 'px', top: bulle.y + 'px', transform: 'translate(' + (bulle.gauche ? 'calc(-100% - 12px)' : '12px') + ',' + (bulle.haut ? 'calc(-100% - 12px)' : '12px') + ')' }">
         <span class="bulle-nom">{{ libelleValeur(niveau.axe, bulle.noeud) }}</span>
         <span class="mono bulle-valeurs">{{ fmtTaille(bulle.noeud.taille) }} · {{ bulle.noeud.message ? dateCourte(bulle.noeud.date) : t('carte.nbMessages', { n: fmtNombre(bulle.noeud.nombre) }) }}</span>
@@ -216,4 +227,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .sr-only:focus-within { position: absolute; left: 8px; top: 8px; width: auto; height: auto; clip: auto; margin: 0; padding: 8px; background: var(--carte); border-radius: 8px; box-shadow: var(--ombre); z-index: 1; }
 .sr-only button { background: transparent; border: 0; color: var(--txt); }
+/* Ecran etroit : la bande sous la carte remplace l'infobulle et l'aide (qui
+   parle du clavier). */
+:root[data-etroit] .aide { display: none; }
+:root[data-etroit] .boite { min-height: 140px; }
 </style>

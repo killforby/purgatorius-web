@@ -28,6 +28,7 @@ type RequeteBloc struct {
 	Lecture string   `json:"lecture"`
 	Nombre  int      `json:"nombre"`
 	Taille  int64    `json:"taille"`
+	Mots             // recherche par mots (recherche.go)
 }
 
 // Lot : messages envoyes ensemble au Purgatoire (pour l'annulation). Ecart :
@@ -98,6 +99,7 @@ func (c *Cache) EnvoyerBlocPurgatoire(r RequeteBloc) (Lot, error) {
 		return Lot{}, err
 	}
 	ou, params := clause(r.Boite, r.Lecture, r.Chemin)
+	ou, params = r.Mots.filtrer(ou, params)
 	tx, err := c.db.Begin()
 	if err != nil {
 		return Lot{}, err

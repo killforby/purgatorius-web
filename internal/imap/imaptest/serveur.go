@@ -30,6 +30,15 @@ type Message struct {
 	De       string   // ex. "Nom <a@x.example>"
 	Objet    string
 	ModSeq   uint64 // derniere modification (CONDSTORE)
+	// A (destinataire) et PJ (taille d'une piece jointe) : faux serveur
+	// Outlook seulement.
+	A  string
+	PJ int64
+	// Desabonnement (valeur de List-Unsubscribe, "" : pas d'en-tete) et
+	// UnClic (annonce List-Unsubscribe-Post de la RFC 8058) : faux serveur
+	// Outlook seulement.
+	Desabonnement string
+	UnClic        bool
 }
 
 // Boite : etat de la fausse boite et reglages du serveur.

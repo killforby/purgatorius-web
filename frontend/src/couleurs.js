@@ -7,10 +7,29 @@
 // sous-niveau, les teintes suivent le rang des blocs (du plus gros au plus
 // petit) : les douze plus gros ont des teintes toutes differentes, au lieu
 // d'heriter tous de celle du domaine parent.
-const palette = ['#60A5FA', '#34D399', '#FBBF24', '#F87171', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#818CF8', '#A3E635', '#22D3EE', '#FACC15'];
+//
+// Mode daltonien (ecran Administration) : la palette d'Okabe et Ito, faite
+// pour rester distincte sans la perception du rouge et du vert. Elle n'a que
+// sept teintes : au-dela, elles reviennent, et le libelle de chaque bloc fait
+// le reste.
+import { apparence, estSombre } from './apparence.js';
 
-export function estSombre() {
-  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+const bonbon = ['#60A5FA', '#34D399', '#FBBF24', '#F87171', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#818CF8', '#A3E635', '#22D3EE', '#FACC15'];
+const okabeIto = ['#56B4E9', '#E69F00', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7'];
+
+export { estSombre };
+
+// parRang : les teintes d'un niveau suivent-elles le rang de ses blocs ? Oui
+// dans un sous-niveau ; partout en mode daltonien, ou des voisins de meme
+// teinte se distinguent mal (la palette n'a que sept teintes, et le hachage
+// des noms en donne souvent la meme a deux blocs qui se touchent).
+export function parRang(sousNiveau) {
+  return sousNiveau || apparence.daltonien;
+}
+
+// teintes : la palette en vigueur.
+export function teintes() {
+  return apparence.daltonien ? okabeIto : bonbon;
 }
 
 function hachage(s) {
@@ -22,6 +41,7 @@ function hachage(s) {
 // rang : position du bloc dans son niveau, ou -1 a la racine.
 export function couleurBloc(noeud, rang = -1) {
   if (noeud.autres) return estSombre() ? '#3A3A3E' : '#C9CED6';
+  const palette = teintes();
   if (rang >= 0) return palette[rang % palette.length];
   return palette[hachage(noeud.domaine || noeud.cle) % palette.length];
 }

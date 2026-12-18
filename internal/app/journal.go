@@ -16,8 +16,14 @@ const tailleMaxJournal = 1 << 20
 // ouvrirJournal duplique le journal (log.Printf) dans <dossier de donnees>/
 // purgatorius.log : une app lancee depuis le Finder, le menu Demarrer (pas de
 // console sous Windows) ou un lanceur Linux n'a pas de sortie d'erreur visible.
-// Contenu : identifiants de compte, etapes et chiffres de synchro ; jamais de
-// mot de passe, d'adresse de correspondant ni d'objet de message. Echec silencieux : le journal reste alors sur stderr seulement.
+// Contenu : identifiants de compte, etapes et chiffres de synchro, diagnostic
+// des boites Outlook et IMAP generiques (accueil et capacites du serveur,
+// dossiers standard et leur taille ; le serveur n'est nomme que si c'est celui
+// d'un fournisseur connu) ; jamais de mot de passe ni de jeton, d'adresse de
+// correspondant, d'objet de message ni de nom de dossier personnel. Version
+// web : s'y ajoutent les connexions ouvertes ou refusees, avec l'adresse du
+// poste, jamais l'identifiant ni le mot de passe essayes. Echec silencieux :
+// le journal reste alors sur stderr seulement.
 func ouvrirJournal() io.Closer {
 	dir, err := store.Dir()
 	if err != nil {

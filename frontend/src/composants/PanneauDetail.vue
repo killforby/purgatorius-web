@@ -6,7 +6,9 @@ import { computed, ref, watch } from 'vue';
 import { BrowserOpenURL } from '../../wailsjs/runtime/runtime';
 import { t } from '../i18n.js';
 import { fmtNombre, fmtTaille } from '../format.js';
+import { libelleDossier } from '../axes.js';
 import IconePurgatoire from './IconePurgatoire.vue';
+import ApercuMessage from './ApercuMessage.vue';
 
 const props = defineProps({
   detail: { type: Object, default: null },
@@ -14,11 +16,16 @@ const props = defineProps({
   sousTitre: { type: String, default: '' },
   part: { type: Number, default: 0 }, // part du total du niveau parent (0 : non affichee)
   adresse: { type: String, default: '' },
+  fournisseur: { type: String, default: 'gmail' }, // autre que 'gmail' : dossier au lieu de la categorie et des libelles, pas de lien Gmail
+  compteId: { type: String, default: '' },
+  uid: { type: Number, default: 0 }, // message choisi (0 : aucun) ; boite Outlook : son apercu se lit a la demande
+  demandeApercu: { type: Number, default: 0 }, // change quand le menu des actions demande l'apercu
   envoyable: { type: Boolean, default: false }, // envoi au Purgatoire possible (bloc ou message choisi, ou niveau hors racine)
   cumul: { type: Object, default: null }, // selection multiple { blocs, nombre, taille } : le bouton les envoie tous
   teinte: { type: String, default: '' }, // couleur du bloc decrit (graphiques seulement ; textes et boutons gardent l'accent)
+  plein: { type: Boolean, default: false }, // ecran etroit : plein ecran, avec un bouton de retour (fermer)
 });
-const emit = defineEmits(['envoyer']);
+const emit = defineEmits(['envoyer', 'fermer']);
 
 const anneeChoisie = ref('');
 watch(() => props.detail, () => { anneeChoisie.value = ''; });
@@ -39,6 +46,14 @@ const piecesTete = computed(() => (props.detail?.pieces || []).slice(0, 3));
 function an(s) { return s ? new Date(s * 1000).getFullYear() : ''; }
 function date(s) { return s ? new Date(s * 1000).toLocaleDateString() : ''; }
 
+// Boite a dossiers (Outlook, IMAP generique) : le dossier du message est son
+// seul libelle non systeme.
+const microsoft = computed(() => props.fournisseur !== 'gmail');
+const dossier = computed(() => {
+  const nom = (props.detail?.message?.libelles || []).find((l) => !l.startsWith('\\'));
+  return nom ? libelleDossier(nom) : '';
+});
+
 function ouvrirDansGmail() {
   const m = props.detail?.message;
   if (!m) return;
@@ -47,7 +62,13 @@ function ouvrirDansGmail() {
 </script>
 
 <template>
-  <aside class="panneau" :aria-label="t('detail.titre')" :style="{ '--teinte': teinte || null }">
+  <aside class="panneau" :class="{ plein }" :aria-label="t('detail.titre')" :style="{ '--teinte': teinte || null }">
+    <!-- Ecran etroit : le panneau s'ouvre en plein ecran par-dessus la carte. -->
+    <div v-if="plein" class="barre-retour">
+      <button type="button" class="retour" @click="emit('fermer')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>{{ t('tel.retour') }}
+      </button>
+    </div>
     <div class="tete">
       <span class="aide">{{ sousTitre }}</span>
       <h2><span v-if="teinte" class="pastille" :style="{ background: teinte }" aria-hidden="true" />{{ titre }}</h2>
@@ -57,7 +78,7 @@ function ouvrirDansGmail() {
         <div><dt>{{ t('detail.volume') }}</dt><dd class="mono">{{ fmtTaille(detail.taille) }}</dd></div>
         <div><dt>{{ t('detail.messages') }}</dt><dd class="mono">{{ fmtNombre(detail.nombre) }}</dd></div>
         <div v-if="part"><dt>{{ t('detail.part') }}</dt><dd class="mono">{{ (part * 100).toFixed(1).replace('.', ',') }} %</dd></div>
-        <div v-if="!detail.message"><dt>{{ t('detail.periode') }}</dt><dd class="mono">{{ an(detail.premiere) }} → {{ an(detail.derniere) }}</dd></div>
+        <div v-if="!detail.message && detail.nombre"><dt>{{ t('detail.periode') }}</dt><dd class="mono">{{ an(detail.premiere) }} → {{ an(detail.derniere) }}</dd></div>
       </dl>
 
       <section v-if="detail.message" class="message">
@@ -67,10 +88,14 @@ function ouvrirDansGmail() {
           <div v-if="detail.message.destinataires?.length"><dt>{{ t('detail.a') }}</dt><dd>{{ detail.message.destinataires.slice(0, 3).join(', ') }}<template v-if="detail.message.destinataires.length > 3"> {{ t('detail.etAutres', { n: detail.message.destinataires.length - 3 }) }}</template></dd></div>
           <div><dt>{{ t('detail.boite') }}</dt><dd>{{ t('boite.' + detail.message.boite) }}</dd></div>
           <div><dt>{{ t('detail.date') }}</dt><dd class="mono">{{ date(detail.message.date) }}</dd></div>
-          <div><dt>{{ t('detail.categorie') }}</dt><dd>{{ t('categorie.' + detail.message.categorie) }}</dd></div>
-          <div v-if="detail.message.libelles?.length"><dt>{{ t('detail.libelles') }}</dt><dd>{{ detail.message.libelles.join(', ') }}</dd></div>
+          <div v-if="microsoft && dossier"><dt>{{ t('detail.dossier') }}</dt><dd>{{ dossier }}</dd></div>
+          <template v-if="!microsoft">
+            <div><dt>{{ t('detail.categorie') }}</dt><dd>{{ t('categorie.' + detail.message.categorie) }}</dd></div>
+            <div v-if="detail.message.libelles?.length"><dt>{{ t('detail.libelles') }}</dt><dd>{{ detail.message.libelles.join(', ') }}</dd></div>
+          </template>
         </dl>
-        <button type="button" class="btn btn-secondaire" @click="ouvrirDansGmail">{{ t('detail.ouvrirGmail') }}</button>
+        <button v-if="!microsoft" type="button" class="btn btn-secondaire" @click="ouvrirDansGmail">{{ t('detail.ouvrirGmail') }}</button>
+        <ApercuMessage v-else-if="compteId && uid" :compte-id="compteId" :uid="uid" :demande="demandeApercu" />
       </section>
 
       <section v-if="!detail.message && annees.length > 1" class="annees">
@@ -142,7 +167,8 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .barre { flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-radius: 2px 2px 0 0; background: var(--barre, #d4d4d8); }
 .barre.choisie { background: var(--teinte, var(--acc)); }
 .pastille { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 3px; vertical-align: 1px; }
-@media (prefers-color-scheme: dark) { .barre { --barre: #3a3a3e; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) .barre { --barre: #3a3a3e; } }
+:root[data-theme="sombre"] .barre { --barre: #3a3a3e; }
 .bornes { display: flex; justify-content: space-between; font-size: 12px; color: var(--muet); }
 .liste ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .liste li { display: flex; justify-content: space-between; gap: 8px; min-height: 24px; align-items: center; }
@@ -155,8 +181,16 @@ dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .pj0 { background: var(--teinte, var(--acc)); }
 .pj1 { background: #a1a1aa; }
 .pj2 { background: #d4d4d8; }
-@media (prefers-color-scheme: dark) { .pj1 { background: #5a5a5f; } .pj2 { background: #404044; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) .pj1 { background: #5a5a5f; } :root:not([data-theme="clair"]) .pj2 { background: #404044; } }
+:root[data-theme="sombre"] .pj1 { background: #5a5a5f; }
+:root[data-theme="sombre"] .pj2 { background: #404044; }
 .envoi { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .envoi .aide { margin: 0; }
 .envoyer { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; }
+/* Ecran etroit (voir ecran.js) : plein ecran, barre de retour en haut. */
+.barre-retour { position: sticky; top: 0; z-index: 1; flex: 0 0 auto; margin: 0 -16px; padding: 6px 8px; background: var(--carte); border-bottom: 1px solid var(--trait); }
+.retour { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--txt); font-size: 15px; }
+.panneau.plein { position: fixed; inset: 0; z-index: 30; flex: none; border-left: 0; padding: 0 16px 16px; gap: 20px; }
+.panneau.plein .envoi { position: sticky; bottom: -16px; margin: auto -16px -16px; padding: 12px 16px 16px; background: var(--carte); border-top: 1px solid var(--trait); }
+.panneau.plein .envoyer { min-height: 48px; }
 </style>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <meta content="noindex" name="robots"/>
+    <title>Purgatorius</title>
+    <link href="/icone.png" rel="icon" type="image/png"/>
+    <link href="/connexion.css" rel="stylesheet"/>
+</head>
+<body>
+<main>
+    <form id="formulaire" autocomplete="on">
+        <h1>Purgatorius</h1>
+        <p id="invite" class="aide">Connectez-vous pour continuer</p>
+        <label><span id="etiquette-utilisateur">Identifiant</span>
+            <input id="utilisateur" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus/></label>
+        <label><span id="etiquette-mot-de-passe">Mot de passe</span>
+            <input id="mot-de-passe" name="password" type="password" autocomplete="current-password" required/></label>
+        <!-- Mot de passe provisoire (donne par l'administrateur) : la
+             personne choisit le sien avant d'entrer. -->
+        <div id="choix" class="choix" hidden>
+            <p id="choix-invite" class="aide">Votre mot de passe est provisoire. Choisissez le vôtre pour continuer</p>
+            <label><span id="etiquette-nouveau">Nouveau mot de passe</span>
+                <input id="nouveau" name="new-password" type="password" autocomplete="new-password"/></label>
+            <label><span id="etiquette-confirmer">Nouveau mot de passe, une seconde fois</span>
+                <input id="confirmer" name="new-password-confirm" type="password" autocomplete="new-password"/></label>
+        </div>
+        <p id="message" class="erreur" role="alert" hidden></p>
+        <button id="entrer" type="submit">Se connecter</button>
+    </form>
+</main>
+<script src="/connexion.js"></script>
+</body>
+</html>

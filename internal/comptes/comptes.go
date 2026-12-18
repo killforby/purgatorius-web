@@ -1,7 +1,7 @@
-// Package comptes tient le registre des comptes Gmail (travail/comptes.json) :
-// nom affiche, adresse, couleur, mode de connexion, etat de la synchro, compte
-// actif et langue. Aucun secret ici : les mots de passe d'application sont dans
-// le coffre du systeme (package secrets).
+// Package comptes tient le registre des comptes (travail/comptes.json) : nom
+// affiche, adresse, couleur, mode de connexion, serveur d'une boite IMAP
+// generique, etat de la synchro, compte actif et langue. Aucun secret ici : les
+// mots de passe et les jetons sont dans le coffre du systeme (package secrets).
 package comptes
 
 import (
@@ -21,11 +21,28 @@ import (
 
 const fichier = "travail/comptes.json"
 
-// ModeMotDePasseApp : connexion IMAP par mot de passe d'application (seul mode
-// disponible ; OAuth viendra plus tard).
+// ModeMotDePasseApp : connexion IMAP par mot de passe d'application (Gmail ;
+// OAuth Google viendra plus tard).
 const ModeMotDePasseApp = "mot_de_passe_app"
 
-// Compte : un compte Gmail connu de l'application.
+// ModeOAuthMicrosoft : boite Outlook.com (Outlook, Hotmail, Live), connexion
+// IMAP par jeton OAuth. Le secret du coffre est alors le jeton de
+// rafraichissement (paquet microsoft).
+const ModeOAuthMicrosoft = "oauth_microsoft"
+
+// ModeMotDePasseIMAP : boite IMAP generique (Orange, Free, Infomaniak, autre
+// serveur), connexion par identifiant et mot de passe sur le serveur du
+// compte (Hote, Port). Le secret du coffre est le mot de passe de la boite.
+const ModeMotDePasseIMAP = "mot_de_passe_imap"
+
+// Fournisseurs de messagerie.
+const (
+	FournisseurGmail     = "gmail"
+	FournisseurMicrosoft = "microsoft"
+	FournisseurIMAP      = "imap"
+)
+
+// Compte : un compte de messagerie connu de l'application.
 type Compte struct {
 	ID              string     `json:"id"`
 	Nom             string     `json:"nom"`
@@ -35,6 +52,41 @@ type Compte struct {
 	CreeLe          time.Time  `json:"cree_le"`
 	SynchroComplete bool       `json:"synchro_complete"`
 	DerniereSynchro *time.Time `json:"derniere_synchro,omitempty"`
+	// Boite IMAP generique : son serveur (TLS implicite) et l'identifiant de
+	// connexion quand ce n'est pas l'adresse. Vides pour Gmail et Outlook.
+	Hote        string `json:"hote,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Identifiant string `json:"identifiant,omitempty"`
+	// Ecritures : boite IMAP generique dont le serveur permet d'ecrire sans
+	// rien supposer (il designe lui-meme sa corbeille, sait deplacer et
+	// supprimer des messages precis), d'apres la derniere synchro. Faux : la
+	// boite reste en lecture seule. Sans objet pour Gmail et Outlook.
+	Ecritures bool `json:"ecritures,omitempty"`
+}
+
+// Fournisseur de la boite, deduit du mode de connexion (un compte d'avant
+// Outlook, sans autre mode que le mot de passe d'application, est un Gmail).
+func (c Compte) Fournisseur() string {
+	switch c.Mode {
+	case ModeOAuthMicrosoft:
+		return FournisseurMicrosoft
+	case ModeMotDePasseIMAP:
+		return FournisseurIMAP
+	}
+	return FournisseurGmail
+}
+
+// ADossiers : la boite se lit dossier par dossier (Outlook, IMAP generique),
+// et non par « Tous les messages » comme Gmail.
+func (c Compte) ADossiers() bool { return c.Fournisseur() != FournisseurGmail }
+
+// IdentifiantIMAP : identifiant de connexion d'une boite IMAP generique,
+// l'adresse quand aucun autre n'a ete saisi.
+func (c Compte) IdentifiantIMAP() string {
+	if c.Identifiant != "" {
+		return c.Identifiant
+	}
+	return c.Adresse
 }
 
 // Registre : contenu de travail/comptes.json.
@@ -42,6 +94,19 @@ type Registre struct {
 	Comptes []Compte `json:"comptes"`
 	Actif   string   `json:"actif,omitempty"`
 	Langue  string   `json:"langue,omitempty"`
+	// SynchroManuelle : la synchro automatique (toutes les heures) est
+	// coupee. Absente d'un registre d'avant : la synchro automatique est
+	// active par defaut.
+	SynchroManuelle bool `json:"synchro_manuelle,omitempty"`
+	// Reglages de l'ecran Administration (voir reglages.go). Absents d'un
+	// registre d'avant : les valeurs par defaut.
+	Reglages Reglages `json:"reglages,omitzero"`
+	// HistoriqueRepris : le journal des blocages d'avant l'historique des
+	// actions y a deja ete recopie (une seule fois).
+	HistoriqueRepris bool `json:"historique_repris,omitempty"`
+	// SignalSpam : identifiant du compte Signal Spam de la personne, pour
+	// signaler des messages ("" : aucun). Son mot de passe est au coffre.
+	SignalSpam string `json:"signal_spam,omitempty"`
 }
 
 // Compte renvoie le compte d'identifiant id.

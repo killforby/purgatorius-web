@@ -1,5 +1,6 @@
 /* Jetons de la direction A1 (affinee avec unslop) : rampe graphite, un accent
-   bleu encre, chiffres en IBM Plex Mono. Le theme suit le systeme. */
+   bleu encre, chiffres en IBM Plex Mono. Le theme suit le systeme, sauf
+   choix contraire dans l'ecran Administration. */
 :root {
   color-scheme: light dark;
   --bg: #fafafa;
@@ -28,8 +29,10 @@
   --courbe: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Theme sombre : celui du systeme, sauf si le clair est choisi dans l'ecran
+   Administration (data-theme pose par apparence.js)... */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="clair"]) {
     --bg: #141415;
     --flanc: #0f0f10;
     --carte: #19191b;
@@ -52,6 +55,58 @@
     --ombre: none;
     --ombre-petite: none;
   }
+}
+
+/* ... ou le sombre choisi, quel que soit le systeme. Memes valeurs que
+   ci-dessus : les garder identiques. */
+:root[data-theme="sombre"] {
+  color-scheme: dark;
+  --bg: #141415;
+  --flanc: #0f0f10;
+  --carte: #19191b;
+  --releve: #232325;
+  --trait: rgba(237, 237, 237, 0.08);
+  --champ-bord: rgba(237, 237, 237, 0.14);
+  --txt: #ededed;
+  --sec: #a1a1a6;
+  --muet: #85858b;
+  --acc: #8ea6f2;
+  --acc-doux: rgba(142, 166, 242, 0.1);
+  --acc-selection: #252c42;
+  --jauge-nombre: #e9a23b;
+  --lien: #a9bcf6;
+  --btn: #ededed;
+  --btn-txt: #141415;
+  --ok: #4cc38a;
+  --erreur: #e5484d;
+  --erreur-doux: rgba(229, 72, 77, 0.1);
+  --ombre: none;
+  --ombre-petite: none;
+}
+
+:root[data-theme="clair"] { color-scheme: light; }
+
+/* Mode daltonien : les couleurs d'etat ne s'appuient plus sur l'opposition du
+   rouge et du vert (bleu pour « fait », orange pour « erreur »). Les teintes
+   de la carte changent dans couleurs.js. */
+:root[data-daltonien] {
+  --ok: #0072b2;
+  --erreur: #b84a00;
+  --erreur-doux: rgba(184, 74, 0, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-daltonien]:not([data-theme="clair"]) {
+    --ok: #56b4e9;
+    --erreur: #d55e00;
+    --erreur-doux: rgba(213, 94, 0, 0.14);
+  }
+}
+
+:root[data-daltonien][data-theme="sombre"] {
+  --ok: #56b4e9;
+  --erreur: #d55e00;
+  --erreur-doux: rgba(213, 94, 0, 0.14);
 }
 
 html, body {

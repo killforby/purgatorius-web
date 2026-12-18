@@ -1,171 +1,214 @@
 <p align="center">
-  <img src="build/appicon.png" alt="Icône de Purgatorius" width="128">
+  <img src="build/appicon.png" alt="Icône de Purgatorius Web" width="112">
 </p>
 
-# Purgatorius
+# Purgatorius Web
 
-[![CI](https://github.com/louis49/purgatorius/actions/workflows/ci.yml/badge.svg)](https://github.com/louis49/purgatorius/actions)
-[![Release](https://img.shields.io/github/v/release/louis49/purgatorius?include_prereleases)](https://github.com/louis49/purgatorius/releases)
-[![Downloads](https://img.shields.io/github/downloads/louis49/purgatorius/total)](https://github.com/louis49/purgatorius/releases)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![Image web](https://github.com/killforby/purgatorius-web/actions/workflows/image-web.yml/badge.svg)](https://github.com/killforby/purgatorius-web/actions/workflows/image-web.yml)
+[![Licence : AGPL v3](https://img.shields.io/badge/Licence-AGPL_v3-blue.svg)](LICENSE)
 
-[![Donate](https://badgen.net/badge/paypal/donate?icon=https://simpleicons.now.sh/paypal/fff)](https://www.paypal.com/donate/?hosted_button_id=B8NGNPFGK69BY)
-[![Donate](https://badgen.net/badge/buymeacoffee/donate?icon=https://simpleicons.now.sh/buymeacoffee/fff)](https://www.buymeacoffee.com/louis49github)
+La carte de vos boîtes mail pour faire le ménage, dans le navigateur, sur votre propre
+serveur.
 
-Application de bureau libre pour faire le ménage dans une boîte Gmail. Un
-treemap interactif montre où passent la place et le bruit (par domaine,
-expéditeur, titre, période, libellé...) : on zoome dans les blocs, puis on met
-une sélection à la corbeille.
+Purgatorius Web dessine chaque boîte en treemap interactif (par domaine, expéditeur,
+dossier, période...) : on voit d'un coup d'œil ce qui prend la place, on zoome dans les
+blocs, puis on nettoie. Il fonctionne avec Gmail, Outlook, Hotmail, Live et les autres
+messageries IMAP. Il s'installe en un seul conteneur Docker (Unraid, NAS, serveur maison)
+et s'utilise depuis un ordinateur ou un téléphone, derrière une page de connexion.
 
-Deux usages, une seule vue, par bascule de la métrique de surface :
+> Fork non officiel de [Purgatorius](https://github.com/louis49/purgatorius),
+> l'application de bureau pour Gmail écrite par louis49 : la carte, le Purgatoire et
+> l'idée viennent de son projet. Ce dépôt y ajoute d'autres messageries et une version
+> web.
 
-- **libérer du quota** : surface = taille des messages ;
-- **désencombrer** : surface = nombre de messages.
+> **English.** Purgatorius Web draws your mailboxes as an interactive treemap, so you
+> see what takes the space and clean it up: Gmail, Outlook / Hotmail / Live and other
+> IMAP mailboxes, in the browser, self-hosted in one Docker container, with a login
+> page, several users and a phone layout. Interface in English and French. Unraid
+> guide: [UNRAID.md](UNRAID.md). Privacy and terms: [PRIVACY.md](PRIVACY.md).
+> Unofficial fork of Purgatorius by louis49.
 
 ## Aperçu
 
 <p align="center">
-  <img src="images/carte.webp" alt="Carte de Purgatorius : boîte de 123 456 messages répartie par domaine en treemap, détail du domaine choisi à droite, Purgatoire de 10 430 messages (1,4 Go) en haut. Données fictives" width="900">
+  <img src="images/web-carte.webp" alt="La carte d'une boîte Outlook dans le navigateur : les domaines en blocs proportionnels à leur taille, les dossiers à gauche, le détail du bloc choisi à droite" width="900">
 </p>
 
-## Principes
+<p align="center">
+  <img src="images/web-liste.webp" alt="La même boîte en liste : une ligne par domaine, du plus gros au plus petit, deux lignes choisies et leur cumul à droite" width="900">
+</p>
 
-- Accès à Gmail par IMAP, avec un mot de passe d'application (il demande la
-  validation en deux étapes du compte Google). Il est rangé dans le coffre du
-  système (Trousseau sous macOS, Gestionnaire d'identification sous Windows,
-  Secret Service sous Linux) ; sous Linux sans coffre disponible, dans un
-  fichier lisible par vous seul. Les comptes inscrits au programme Protection
-  avancée de Google n'ont pas accès aux mots de passe d'application :
-  Purgatorius ne peut pas s'y connecter. Aucun serveur tiers, aucune donnée ne
-  quitte l'ordinateur en dehors des échanges avec Gmail.
-- Cache local SQLite des seules métadonnées (expéditeur, destinataires, objet,
-  date, taille, libellés, type et taille des pièces jointes), jamais du corps
-  des messages. La lecture ne marque aucun message comme lu.
-- Seule action : la mise à la corbeille des messages réunis dans le
-  Purgatoire, récupérables 30 jours dans la corbeille de Gmail.
+<p align="center">
+  <img src="images/web-telephone.webp" alt="Sur téléphone : la carte, la même vue en liste, la liste des messages avec ses actions en bas, et le tiroir des comptes et des dossiers" width="900">
+</p>
 
-Projet indépendant, sans lien avec Google. « Gmail » est une marque de son
-titulaire, employée ici à titre descriptif pour désigner le service avec
-lequel ce logiciel interopère.
+Captures faites sur une boîte de démonstration : toutes les données sont fictives.
 
-## Téléchargement
+## Vos boîtes mail
 
-Les binaires sont publiés sur la page des
-[releases](https://github.com/louis49/purgatorius/releases) :
-
-| Système | Fichier |
+| Messagerie | Connexion |
 |---|---|
-| macOS 13 et plus (Apple Silicon et Intel) | `Purgatorius-macos.dmg` |
-| Windows (x86-64) | `purgatorius-windows-amd64.exe` |
-| Windows (ARM64) | `purgatorius-windows-arm64.exe` |
-| Linux (x86-64) | `purgatorius-linux-amd64.tar.gz` |
-| Linux (ARM64) | `purgatorius-linux-arm64.tar.gz` |
+| **Gmail** | Mot de passe d'application (IMAP), comme dans le projet d'origine |
+| **Outlook, Hotmail, Live** | OAuth2 : on se connecte sur la page de Microsoft avec un code affiché par l'application. Le mot de passe du compte ne passe jamais par Purgatorius Web, et l'accès se retire à tout moment depuis le compte Microsoft |
+| **Autres messageries** | Orange, Free, Infomaniak ou tout autre serveur IMAP : adresse, serveur et mot de passe de la boîte |
 
-Chaque release fournit aussi `SHA256SUMS`, les sommes de contrôle des
-fichiers, calculées par la CI qui les a compilés. Pour vérifier un
-téléchargement, dans le dossier où se trouvent le fichier et `SHA256SUMS` :
+Plusieurs boîtes peuvent être ajoutées, chacune avec son nom et sa couleur. Quand un
+accès Microsoft expire, un bouton rouvre la connexion déjà remplie : la carte et le
+Purgatoire sont conservés.
 
-    shasum -a 256 --ignore-missing -c SHA256SUMS      # macOS
-    sha256sum --ignore-missing -c SHA256SUMS          # Linux
-    Get-FileHash .\purgatorius-windows-amd64.exe      # Windows (PowerShell), à comparer à la ligne du fichier
+<p align="center">
+  <img src="images/web-comptes.webp" alt="L'écran d'ajout d'un compte : Gmail, Outlook Hotmail Live, ou une autre messagerie IMAP" width="760">
+</p>
 
-## Applications non signées : lever la protection de l'OS
+## Faire le ménage
 
-Les binaires **ne sont ni signés ni notarisés**. Chaque système bloque donc
-l'application au premier lancement, le temps que vous l'autorisiez
-explicitement.
+- **La carte** : surface par taille (libérer de la place) ou par nombre de messages
+  (désencombrer), plusieurs axes à combiner, zoom bloc par bloc. Les mêmes blocs se
+  lisent aussi en liste, du plus gros au plus petit.
+- **Le Purgatoire** : on y réunit ce qu'on veut supprimer, on relit, puis on envoie à la
+  corbeille de la boîte. Rien ne part sans confirmation.
+- **Corbeille et courrier indésirable** : les voir dans la carte, y déplacer des
+  messages, les vider (suppression définitive, confirmée avec le détail de ce qui part).
+- **Newsletters** : la liste des plus gros expéditeurs et ce que chacun propose pour se
+  désabonner, avec la désinscription en un clic quand l'expéditeur la prévoit.
+- **Expéditeurs bloqués** : leurs prochains messages vont au courrier indésirable après
+  chaque synchro.
+- **Signalement** d'un message à [Signal Spam](https://www.signal-spam.fr), avec votre
+  propre compte.
+- **Recherche** par mots dans l'objet et l'expéditeur, et sur demande dans le texte des
+  mails.
+- **Aperçu d'un message** : son texte et la liste de ses pièces jointes, sans rien
+  télécharger.
 
-### macOS
+Ce qui est disponible dépend de la messagerie :
 
-Ouvrir `Purgatorius-macos.dmg`, puis glisser **Purgatorius** sur le raccourci
-**Applications** dans la fenêtre qui s'affiche. L'application est universelle
-(Mac Intel et Apple Silicon) et demande macOS 13 ou plus récent.
+| | Gmail | Outlook, Hotmail, Live | Autres messageries IMAP |
+|---|---|---|---|
+| Carte, recherche rapide, Purgatoire, corbeille | oui | oui | oui ; la corbeille quand le serveur désigne la sienne |
+| Liste des dossiers, aperçu, recherche dans le texte | non | oui | oui |
+| Indésirables, vidages, désinscription, Newsletters, expéditeurs bloqués | non | oui | quand le serveur désigne sa corbeille (Free par exemple) |
+| Signalement à Signal Spam | non | oui | oui |
 
-Téléchargée depuis Internet, elle est mise en quarantaine : au premier
-lancement, macOS refuse de l'ouvrir. Deux voies :
+Purgatorius Web ne télécharge que les en-têtes des messages (expéditeur, objet, date,
+taille, dossier). Le texte d'un mail n'est lu que pour un aperçu ou une recherche dans
+le texte, et n'est pas gardé. La lecture ne marque aucun message comme lu.
 
-- **Interface** : aller dans **Réglages Système > Confidentialité et
-  sécurité**, section « Sécurité », puis **« Ouvrir quand même »**, et
-  confirmer. (Depuis macOS 15, le clic droit > Ouvrir ne suffit plus pour une
-  application non notarisée.)
-- **Terminal** : retirer l'attribut de quarantaine de l'application copiée,
-  puis la lancer normalement.
+## Connexion et utilisateurs
 
-      xattr -dr com.apple.quarantine /Applications/Purgatorius.app
+- **Page de connexion** en HTTPS : un identifiant et un mot de passe, des tentatives
+  limitées, une session qui dure 30 jours après la dernière visite.
+- **Plusieurs personnes** sur le même serveur : l'administrateur en crée jusqu'à dix,
+  avec un mot de passe provisoire que chacune remplace à sa première connexion.
+- **Un espace par personne** : ses boîtes, son historique, ses réglages et son compte
+  Signal Spam. Personne ne voit les boîtes des autres depuis l'interface.
+- **Sur téléphone** : la même adresse dans le navigateur. L'écran passe en une colonne,
+  avec un tiroir, la carte ou la même vue en liste, et les actions en bas.
 
-### Windows
+<p align="center">
+  <img src="images/web-utilisateurs.webp" alt="L'onglet Utilisateurs de l'écran Administration : l'administrateur, une personne créée avec un mot de passe provisoire, et le formulaire d'ajout" width="760">
+</p>
 
-SmartScreen affiche « Windows a protégé votre ordinateur ». Cliquer sur
-**« Informations complémentaires »**, puis **« Exécuter quand même »**.
+## Au quotidien
 
-Alternative : clic droit sur le `.exe` > **Propriétés** > cocher
-**« Débloquer »** en bas de l'onglet Général > Appliquer. Ou en PowerShell :
+- **Synchronisation automatique** : chaque boîte est relue toutes les heures (30
+  minutes, 1, 3 ou 12 heures au choix), que la page soit ouverte ou non.
+- **Historique** : chaque action laisse une ligne (corbeille, indésirables, vidages,
+  désinscriptions, blocages, signalements) avec la date, le nombre de messages et ce que
+  cela a donné. Il ne garde ni l'objet ni le contenu des messages.
+- **Réglages** : thème clair ou sombre, mode daltonien, français ou anglais.
 
-    Unblock-File .\purgatorius-windows-amd64.exe   # ou purgatorius-windows-arm64.exe
+<p align="center">
+  <img src="images/web-historique.webp" alt="L'onglet Historique de l'écran Administration : la place libérée, puis une ligne par action" width="760">
+</p>
 
-L'application s'affiche avec le moteur WebView2 de Microsoft, présent de base
-sur Windows 10 et 11. S'il manque (certaines éditions LTSC, Server ou « N »),
-il faut l'installer : Wails le propose au premier lancement, avec une
-connexion Internet.
+## Installation
 
-### Linux
+### Unraid
 
-Aucune notarisation. L'archive (`purgatorius-linux-amd64.tar.gz` ou
-`purgatorius-linux-arm64.tar.gz` selon l'architecture) contient le binaire, un
-lanceur et une icône ; installation pour l'utilisateur courant :
+Depuis l'onglet Apps, cherchez « Purgatorius Web ». Tant que l'application n'y est pas
+listée, le modèle s'ajoute à la main : la marche à suivre est dans
+[UNRAID.md](UNRAID.md) (en anglais).
 
-    tar -xzf purgatorius-linux-amd64.tar.gz            # ou purgatorius-linux-arm64.tar.gz
-    install -Dm755 purgatorius/purgatorius         ~/.local/bin/purgatorius
-    install -Dm644 purgatorius/purgatorius.png     ~/.local/share/icons/hicolor/512x512/apps/purgatorius.png
-    install -Dm644 purgatorius/purgatorius.desktop ~/.local/share/applications/purgatorius.desktop
+### Docker
 
-Purgatorius apparaît alors dans le lanceur d'applications (ou :
-`~/.local/bin/purgatorius`).
+```bash
+docker run -d --name purgatorius-web \
+  -p 8443:8443 \
+  -v /chemin/vers/config:/config \
+  -e PURGATORIUS_USER=admin \
+  -e PURGATORIUS_PASSWORD='un mot de passe de 8 caracteres au moins' \
+  --restart unless-stopped \
+  ghcr.io/killforby/purgatorius-web:latest
+```
 
-Le binaire s'appuie sur les bibliothèques du système pour sa fenêtre (GTK 3,
-WebKitGTK 4.1). Il est construit pour Ubuntu 22.04 et suivantes, Debian 12 et
-suivantes. Paquets nécessaires :
+Ouvrez ensuite `https://VOTRE-SERVEUR:8443`. Le certificat est autosigné : le navigateur
+affiche un avertissement la première fois.
 
-    sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0
+| Réglage | Rôle |
+|---|---|
+| `/config` | Tout ce que l'application garde. Le dossier doit appartenir au compte du conteneur, `99:100` |
+| `PURGATORIUS_USER` | Identifiant de l'administrateur |
+| `PURGATORIUS_PASSWORD` | Son mot de passe, 8 caractères au moins. Le conteneur refuse de démarrer sans lui |
+| `PURGATORIUS_MS_CLIENT_ID` | Facultatif : votre propre identifiant d'application Microsoft, à la place de celui du projet |
 
-## Compiler depuis les sources
+### Depuis les sources
 
-Purgatorius est une application [Wails](https://wails.io) v2 : le front (Vue 3
-et Vite) est construit puis embarqué dans le binaire Go par `wails build`.
+```bash
+docker build -f Dockerfile.web -t purgatorius-web .
+```
 
-Prérequis :
+## Sécurité et confidentialité
 
-- [Go](https://go.dev) (version dans [go.mod](go.mod)) et [Node.js](https://nodejs.org) 22 ou plus récent ;
-- le CLI Wails : `go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1` ;
-- Linux : `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` ;
-- macOS : les outils en ligne de commande Xcode (`xcode-select --install`).
+- **Réseau local ou VPN seulement.** L'interface peut déplacer et supprimer du courrier :
+  ne l'exposez pas directement sur Internet.
+- **Le dossier `/config` est privé.** Il contient les mots de passe des boîtes, les
+  jetons de connexion et le cache. Ne le partagez pas, et sauvegardez-le comme une
+  donnée personnelle.
+- **Rien ne part ailleurs.** Aucune télémétrie, aucun serveur du projet entre vous et
+  vos messageries. Le détail est dans [PRIVACY.md](PRIVACY.md).
+- **Comptes Microsoft.** L'application est enregistrée chez Microsoft sous le nom
+  « Purgatorius Web », avec un éditeur non vérifié : un compte personnel accepte l'accès
+  lui-même, un compte professionnel ou scolaire peut demander l'accord de son
+  administrateur.
 
-`wails doctor` vérifie l'installation. Puis :
+## Où en est le projet
 
-    git clone https://github.com/louis49/purgatorius
-    cd purgatorius
-    wails dev                                    # développement (rechargement à chaud)
-    wails build                                  # macOS, Windows
-    wails build -tags webkit2_41                 # Linux (WebKitGTK 4.1)
-    wails build -platform darwin/universal       # macOS Intel + Apple Silicon
-    scripts/dmg.sh Purgatorius-macos.dmg         # macOS : image disque
-    go test ./...                                # tests (Linux : -tags webkit2_41)
+Utilisé sur de vraies boîtes Hotmail et Free, sur un serveur Unraid, depuis un
+ordinateur et un téléphone Android. À savoir :
 
-Le résultat est dans `build/bin/`.
+- Gmail garde les fonctions du projet d'origine (carte, Purgatoire, corbeille) ; les
+  indésirables, la désinscription et le signalement n'y sont pas encore.
+- Orange n'a pas encore été vérifié sur une vraie boîte, et les actions qui modifient
+  la boîte n'y sont pas ouvertes.
+- Non essayé : Firefox pour Android, Safari sur iPhone.
 
-Pour vérifier un thème sans changer celui du système, la variable
-`PURGATORIUS_THEME` (`clair` ou `sombre`) force l'apparence de l'app :
+Chaque fonction, ses limites et ce qui a été vérifié sur de vraies boîtes sont décrits
+dans [FORK.md](FORK.md).
 
-    open --env PURGATORIUS_THEME=clair build/bin/Purgatorius.app   # macOS
-    PURGATORIUS_THEME=sombre build/bin/purgatorius                 # Linux
+## Documentation
 
-## Soutenir le projet
+- [UNRAID.md](UNRAID.md) : installation et utilisation sur Unraid (anglais).
+- [FORK.md](FORK.md) : le détail de chaque fonction et de la version web.
+- [PRIVACY.md](PRIVACY.md) : confidentialité et conditions d'utilisation.
+- Une question, un problème : les
+  [issues de ce dépôt](https://github.com/killforby/purgatorius-web/issues). Merci de ne
+  pas les adresser au projet d'origine.
 
-Le projet est gratuit et libre. Si vous souhaitez le soutenir :
+## Application de bureau
 
-- [PayPal](https://www.paypal.com/donate/?hosted_button_id=B8NGNPFGK69BY)
-- [Buy Me a Coffee](https://www.buymeacoffee.com/louis49github)
+Le code de l'application de bureau d'origine est toujours dans ce dépôt, mais ce fork
+ne publie que l'image de la version web. Pour une application de bureau prête à
+l'emploi (macOS, Windows, Linux, pour Gmail), voyez le
+[projet d'origine](https://github.com/louis49/purgatorius) et ses téléchargements.
 
-## Licence
+## Crédits et licence
 
-AGPL-3.0-or-later. Voir [LICENSE](LICENSE).
+Purgatorius est l'œuvre de [louis49](https://github.com/louis49/purgatorius). Si
+l'application vous est utile, c'est son travail qu'il faut soutenir : les liens sont
+dans le README de son projet.
+
+Licence AGPL-3.0-or-later, comme le projet d'origine. Voir [LICENSE](LICENSE).
+
+Projet indépendant, sans lien avec Google, Microsoft, Signal Spam ni les fournisseurs
+de messagerie cités. Leurs noms sont des marques de leurs titulaires, employées ici pour
+désigner les services avec lesquels ce logiciel fonctionne.

@@ -14,7 +14,9 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, triggerRef, watch } 
 import { IndexListe, LignesListe } from '../../wailsjs/go/app/App';
 import { t } from '../i18n.js';
 import { fmtJour, fmtNombre, fmtTaille } from '../format.js';
+import { libelleDossier, roleDossier } from '../axes.js';
 import { TYPE_GLISSE } from '../glisser.js';
+import { etroit } from '../ecran.js';
 import IconePurgatoire from './IconePurgatoire.vue';
 import IconeRetirer from './IconeRetirer.vue';
 
@@ -23,12 +25,101 @@ const props = defineProps({
   chemin: { type: Array, required: true }, // filtres { axe, valeur, exclure }
   boite: { type: String, default: '' },
   lecture: { type: String, default: '' },
+  recherche: { type: String, default: '' }, // recherche par mots (filtre de la carte)
+  texte: { type: Boolean, default: false }, // messages trouves dans le texte des mails reunis
   choisi: { type: Number, default: 0 }, // UID du message affiche dans le detail
   version: { type: Number, default: 0 }, // change quand le Purgatoire change : liste relue
   envoi: { type: Object, default: null }, // dernier envoi au Purgatoire (ou retrait, en revue) { nombre, taille }, annulable
   purgatoire: { type: Boolean, default: false }, // revue du Purgatoire
+  fournisseur: { type: String, default: 'gmail' },
+  // Ecran etroit : actions du menu offertes d'un appui dans la barre du bas
+  // quand des lignes sont cochees [{ cle, libelle }] (voir Carte.vue).
+  raccourcis: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['choisir', 'envoyer', 'retirer', 'annuler']);
+
+// Etiquettes d'une ligne : les libelles de l'utilisateur chez Gmail ; pour une
+// boite Outlook, le dossier du message, sauf la boite de reception (le cas
+// courant, qui n'apprend rien).
+function etiquettes(l) {
+  if (props.fournisseur === 'gmail') return l.libelles.slice(0, 3);
+  return l.libelles.filter((n) => roleDossier(n) !== 'reception').slice(0, 3).map(libelleDossier);
+}
+// actions : menu des actions demande pour des messages { uids, x, y, ligne }
+// (ligne : la ligne du clic droit, absente pour le bouton de la selection).
+// action : une action du menu demandee sans passer par lui (cle, uids).
+const emit = defineEmits(['choisir', 'envoyer', 'retirer', 'annuler', 'actions', 'action']);
+
+// Menu des actions : boite a dossiers seulement (Outlook, IMAP generique),
+// jamais en revue du Purgatoire. Ses entrees dependent de la boite (voir
+// Carte.vue : rien qui ecrive dans une boite en lecture seule).
+const avecActions = computed(() => props.fournisseur !== 'gmail' && !props.purgatoire);
+
+// Menu des actions d'une ligne : il porte sur toute la selection si la ligne
+// en fait partie, sinon sur cette seule ligne.
+function ouvrirMenuLigne(v, x, y) {
+  const uids = coches.value.has(v.uid) ? [...coches.value] : [v.uid];
+  emit('actions', { uids, x, y, ligne: uids.length === 1 ? v.l : null });
+}
+// Clic droit sur une ligne.
+function menuLigne(v, ev) {
+  if (!avecActions.value || !v.l) return;
+  ev.preventDefault();
+  // Clic droit envoye par le telephone pendant un appui long (voir plus bas) :
+  // la minuterie n'a plus a ouvrir le menu.
+  if (appui) { clearTimeout(appui.minuterie); appui.long = true; }
+  ouvrirMenuLigne(v, ev.clientX, ev.clientY);
+}
+// Ecran etroit : le bouton « ... » d'une ligne ouvre le meme menu.
+function menuBouton(v, ev) {
+  if (!avecActions.value || !v.l) return;
+  const r = ev.currentTarget.getBoundingClientRect();
+  ouvrirMenuLigne(v, r.left, r.bottom + 4);
+}
+
+// Appui long sur une ligne (ecran etroit) : le menu des actions, comme le clic
+// droit. Android traduit de lui-meme l'appui long en clic droit ; la minuterie
+// couvre les navigateurs qui ne le font pas. Un doigt qui glisse (defilement)
+// annule l'appui.
+const APPUI_LONG = 500; // ms
+const JEU_APPUI = 10; // px
+let appui = null; // { x, y, minuterie, long }
+function oublierAppui() {
+  if (appui) clearTimeout(appui.minuterie);
+  appui = null;
+}
+function debutAppui(v, ev) {
+  oublierAppui();
+  if (!etroit.value || !avecActions.value || !v.l || ev.touches.length !== 1) return;
+  const a = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, long: false, minuterie: 0 };
+  a.minuterie = setTimeout(() => {
+    if (appui !== a) return;
+    a.long = true;
+    ouvrirMenuLigne(v, a.x, a.y);
+  }, APPUI_LONG);
+  appui = a;
+}
+function suiteAppui(ev) {
+  if (!appui) return;
+  // Menu ouvert, doigt encore pose : la liste ne defile pas dessous.
+  if (appui.long) { if (ev.cancelable) ev.preventDefault(); return; }
+  const p = ev.touches[0];
+  if (!p || Math.hypot(p.clientX - appui.x, p.clientY - appui.y) > JEU_APPUI) oublierAppui();
+}
+function finAppui() {
+  const long = !!appui?.long;
+  oublierAppui();
+  if (!long) return;
+  // Le doigt se leve apres un appui long : selon le navigateur, un clic peut
+  // suivre, la ou le menu vient de s'ouvrir. Il ne doit rien declencher.
+  const avaler = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+  window.addEventListener('click', avaler, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', avaler, true), 350);
+}
+// Bouton « Actions » de la selection : le menu s'ouvre sous le bouton.
+function menuSelection(ev) {
+  const r = ev.currentTarget.getBoundingClientRect();
+  emit('actions', { uids: [...coches.value], x: r.left, y: r.bottom + 4, ligne: null });
+}
 
 const HAUTEUR = 60; // px par ligne
 const MARGE = 6; // lignes rendues au-dela de la zone visible, de chaque cote
@@ -71,6 +162,7 @@ async function chargerIndex(garder = false) {
   try {
     const r = await IndexListe(props.compteId, {
       chemin: props.purgatoire ? [] : props.chemin, boite: props.boite, lecture: props.lecture, tri: tri.value, desc: desc.value, purgatoire: props.purgatoire,
+      recherche: props.purgatoire ? '' : props.recherche, texte: !props.purgatoire && props.texte,
     });
     if (n !== jeton) return;
     index.value = r;
@@ -138,11 +230,11 @@ onMounted(() => {
   observateur.observe(zone.value);
   chargerIndex();
 });
-onUnmounted(() => observateur?.disconnect());
+onUnmounted(() => { observateur?.disconnect(); oublierAppui(); });
 
 // Changement de filtre : nouvelle liste, selection videe. Changement de tri :
 // meme ensemble, la selection reste.
-watch(() => JSON.stringify([props.compteId, props.chemin, props.boite, props.lecture]), () => { coches.value = new Set(); ancre = -1; chargerIndex(); });
+watch(() => JSON.stringify([props.compteId, props.chemin, props.boite, props.lecture, props.recherche, props.texte]), () => { coches.value = new Set(); ancre = -1; chargerIndex(); });
 watch([tri, desc], () => { ancre = -1; chargerIndex(); });
 watch(() => props.version, () => { coches.value = new Set(); ancre = -1; chargerIndex(true); });
 watch(envoyes, (v) => { if (tri.value === (v ? 'expediteur' : 'destinataire')) tri.value = v ? 'destinataire' : 'expediteur'; });
@@ -221,7 +313,7 @@ defineExpose({ effacer, envoyerCoches });
   <section class="liste" :aria-label="t('liste.titre')">
     <div class="cadre">
       <div class="barre" :class="{ selection: nbSel > 0 }">
-        <span class="case"><input type="checkbox" :checked="tout" :indeterminate="partiel" :aria-label="t('liste.caseTout')" @change="basculerTout"></span>
+        <label class="case"><input type="checkbox" :checked="tout" :indeterminate="partiel" :aria-label="t('liste.caseTout')" @change="basculerTout"></label>
         <template v-if="nbSel > 0">
           <div class="infos">
             <span class="fort">{{ t(nbSel > 1 ? 'liste.selection' : 'liste.selection1', { n: fmtNombre(nbSel) }) }}</span>
@@ -229,12 +321,15 @@ defineExpose({ effacer, envoyerCoches });
             <button v-if="!tout" type="button" class="lien" @click="toutCocher">{{ t('liste.toutSelectionner', { n: fmtNombre(total) }) }}</button>
             <button type="button" class="lien discret" @click="effacer">{{ t('liste.deselectionner') }}</button>
           </div>
-          <button v-if="purgatoire" type="button" class="btn btn-secondaire envoyer" @click="agirSelection">
+          <button v-if="purgatoire && !etroit" type="button" class="btn btn-secondaire envoyer" @click="agirSelection">
             <IconeRetirer />{{ t('revue.retirer') }}
           </button>
-          <button v-else type="button" class="btn btn-principal envoyer" @click="agirSelection">
-            <IconePurgatoire />{{ t('purgatoire.envoyer') }}
-          </button>
+          <span v-else-if="!purgatoire && !etroit" class="groupe">
+            <button v-if="avecActions" type="button" class="btn btn-secondaire envoyer" aria-haspopup="menu" @click="menuSelection">{{ t('actions.bouton') }}</button>
+            <button type="button" class="btn btn-principal envoyer" @click="agirSelection">
+              <IconePurgatoire />{{ t('purgatoire.envoyer') }}
+            </button>
+          </span>
         </template>
         <template v-else>
           <div class="infos">
@@ -258,9 +353,10 @@ defineExpose({ effacer, envoyerCoches });
       <div ref="zone" class="zone" role="list" :aria-label="t('liste.titre')" @scroll.passive="defiler">
         <p v-if="!total && !erreur" class="vide">{{ t(purgatoire ? 'revue.vide' : 'liste.vide') }}</p>
         <div class="plan" :style="{ height: total * HAUTEUR + 'px' }">
-          <div v-for="v in visibles" :key="v.cle" class="ligne" role="listitem" :draggable="!!v.l && !purgatoire" @dragstart="glisser(v, $event)" :aria-setsize="total" :aria-posinset="v.rang + 1"
+          <div v-for="v in visibles" :key="v.cle" class="ligne" role="listitem" :draggable="!!v.l && !purgatoire && !etroit" @dragstart="glisser(v, $event)" @contextmenu="menuLigne(v, $event)"
+            @touchstart.passive="debutAppui(v, $event)" @touchmove="suiteAppui" @touchend="finAppui" @touchcancel="oublierAppui" :aria-setsize="total" :aria-posinset="v.rang + 1"
             :class="{ choisie: v.uid === choisi, cochee: coches.has(v.uid) }" :style="{ transform: 'translateY(' + v.rang * HAUTEUR + 'px)' }">
-            <span class="case"><input type="checkbox" :checked="coches.has(v.uid)" :aria-label="t('liste.selectionner', { objet: v.l?.objet || '' })" @click="cocher(v.rang, $event)"></span>
+            <label class="case"><input type="checkbox" :checked="coches.has(v.uid)" :aria-label="t('liste.selectionner', { objet: v.l?.objet || '' })" @click="cocher(v.rang, $event)"></label>
             <span class="point"><span v-if="v.l && !v.l.lu" aria-hidden="true" /></span>
             <button v-if="v.l" type="button" class="corps" @click="choisir(v, $event)">
               <span class="haut">
@@ -270,7 +366,7 @@ defineExpose({ effacer, envoyerCoches });
               <span class="date">{{ fmtJour(v.l.date) }}</span>
               <span class="bas">
                 <span class="objet">{{ v.l.objet || t('carte.sansObjet') }}</span>
-                <span v-for="lb in v.l.libelles.slice(0, 3)" :key="lb" class="libelle">{{ lb }}</span>
+                <span v-for="lb in etiquettes(v.l)" :key="lb" class="libelle">{{ lb }}</span>
               </span>
               <span class="poids">
                 <span v-if="v.l.pj" class="pj mono">
@@ -281,7 +377,10 @@ defineExpose({ effacer, envoyerCoches });
               </span>
             </button>
             <span v-else class="corps attente" aria-hidden="true"><span /><span /></span>
-            <button v-if="v.l" type="button" class="action" :title="t(purgatoire ? 'revue.retirer' : 'purgatoire.envoyer')"
+            <button v-if="v.l && etroit && avecActions" type="button" class="action" aria-haspopup="menu" :aria-label="t('tel.actionsLigne', { objet: v.l.objet || t('carte.sansObjet') })" @click="menuBouton(v, $event)">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+            </button>
+            <button v-else-if="v.l" type="button" class="action" :title="t(purgatoire ? 'revue.retirer' : 'purgatoire.envoyer')"
               :aria-label="t(purgatoire ? 'revue.retirerLigne' : 'purgatoire.envoyerLigne', { objet: v.l.objet || t('carte.sansObjet') })" @click="agirLigne(v)">
               <IconeRetirer v-if="purgatoire" :taille="18" />
               <IconePurgatoire v-else :taille="18" />
@@ -289,8 +388,26 @@ defineExpose({ effacer, envoyerCoches });
           </div>
         </div>
       </div>
+      <!-- Ecran etroit : les actions sur les lignes cochees, a portee de pouce. -->
+      <div v-if="etroit && nbSel > 0" class="barre-bas" role="toolbar" :aria-label="t('actions.bouton')">
+        <button v-if="purgatoire" type="button" class="fort" :aria-label="t('revue.retirer')" @click="agirSelection"><IconeRetirer :taille="20" /><span>{{ t('tel.barre.retirer') }}</span></button>
+        <template v-else>
+          <button type="button" class="fort" :aria-label="t('purgatoire.envoyer')" @click="agirSelection"><IconePurgatoire :taille="20" /><span>{{ t('purgatoire.titre') }}</span></button>
+          <template v-if="avecActions">
+            <button v-for="r in raccourcis" :key="r.cle" type="button" aria-haspopup="dialog" @click="emit('action', r.cle, [...coches])">
+              <svg v-if="r.cle === 'indesirables'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></svg>
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></svg>
+              <span>{{ r.libelle }}</span>
+            </button>
+            <button type="button" aria-haspopup="menu" @click="menuSelection">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+              <span>{{ t('tel.plus') }}</span>
+            </button>
+          </template>
+        </template>
+      </div>
     </div>
-    <p class="aide">{{ t(purgatoire ? 'revue.aide' : 'liste.aide') }}</p>
+    <p class="aide">{{ t(purgatoire ? 'revue.aide' : avecActions ? 'liste.aideActions' : 'liste.aide') }}</p>
     <div ref="fantome" class="fantome" aria-hidden="true" />
   </section>
 </template>
@@ -302,6 +419,8 @@ defineExpose({ effacer, envoyerCoches });
 .barre .tri { margin-left: auto; }
 .barre.selection { background: var(--acc-selection); }
 .envoyer { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; white-space: nowrap; }
+/* Les boutons de la selection passent a la ligne ensemble, cales a droite. */
+.groupe { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .envoi { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .envoi > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .annuler { min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--acc); font-size: 13px; font-weight: 500; box-shadow: inset 0 0 0 1px var(--trait); }
@@ -350,4 +469,26 @@ defineExpose({ effacer, envoyerCoches });
 .attente span + span { width: 65%; }
 .erreur { margin: 8px; padding: 12px; border-radius: 10px; background: var(--erreur-doux); color: var(--erreur); }
 .aide { margin: 0; }
+/* Ecran sans survol (tactile) : les boutons de ligne sont toujours visibles. */
+@media (hover: none) { .action { opacity: 1; } }
+/* Ecran etroit (voir ecran.js) : cases et boutons a la taille du doigt, lignes
+   allegees, actions de la selection dans une barre en bas. */
+.barre-bas { flex: 0 0 auto; display: flex; border-top: 1px solid var(--champ-bord); background: var(--carte); }
+.barre-bas button { flex: 1 1 0; min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 2px; border: 0; background: transparent; color: var(--sec); font-size: 11px; }
+.barre-bas button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barre-bas button.fort { color: var(--acc); font-weight: 500; }
+.barre-bas button:active { background: var(--releve); }
+:root[data-etroit] .aide { display: none; }
+:root[data-etroit] .case { flex-basis: 44px; align-self: stretch; align-items: center; }
+:root[data-etroit] .case input { width: 20px; height: 20px; }
+:root[data-etroit] .barre { padding-right: 8px; }
+:root[data-etroit] .infos { max-width: calc(100% - 60px); gap: 2px 12px; }
+:root[data-etroit] .barre .muet { display: none; }
+:root[data-etroit] .segments button { min-height: 36px; padding: 0 10px; }
+:root[data-etroit] .lien { min-height: 40px; }
+:root[data-etroit] .ligne { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+:root[data-etroit] .corps { column-gap: 8px; padding: 0 2px; }
+:root[data-etroit] .adresse, :root[data-etroit] .jauge { display: none; }
+:root[data-etroit] .taille { min-width: 0; }
+:root[data-etroit] .action { opacity: 1; flex-basis: 44px; height: 44px; margin: 0 2px; }
 </style>

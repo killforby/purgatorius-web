@@ -1,0 +1,34 @@
+<Container version="2">
+  <Name>Purgatorius-Web</Name>
+  <Repository>ghcr.io/killforby/purgatorius-web:latest</Repository>
+  <Registry>https://ghcr.io/killforby/purgatorius-web</Registry>
+  <Network>bridge</Network>
+
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+
+  <Icon>https://raw.githubusercontent.com/killforby/purgatorius-web/main/frontend/public/icone-512.png</Icon>
+
+  <!-- The port in this entry is the container port. The server speaks HTTPS only. -->
+  <WebUI>https://[IP]:[PORT:8443]</WebUI>
+
+  <Overview>Purgatorius Web draws a mailbox as an interactive treemap (by domain, sender, folder, period...) so you can see what takes the space, then clean it up: park messages in a holding area (the "Purgatory") before sending them to Trash, move them to Junk, unsubscribe from newsletters, block senders, report spam to Signal Spam. Works with Gmail, Outlook / Hotmail / Live and other IMAP mailboxes. Runs in the browser behind a login page, over HTTPS, with separate spaces for several people and a phone layout. Interface in English and French. Message headers are cached in the appdata folder; message text is only read on demand. The container talks to your mail providers only, plus Signal Spam and unsubscribe links when you ask it to. Meant for a local network or a VPN: do not expose it directly to the Internet. Unofficial fork of Purgatorius by louis49 (AGPL-3.0).</Overview>
+
+  <Support>https://github.com/killforby/purgatorius-web/issues</Support>
+  <Project>https://github.com/killforby/purgatorius-web</Project>
+  <TemplateURL>https://raw.githubusercontent.com/killforby/purgatorius-web/main/templates/purgatorius-web.xml</TemplateURL>
+  <ReadMe>https://raw.githubusercontent.com/killforby/purgatorius-web/main/UNRAID.md</ReadMe>
+
+  <Category>Productivity: Tools:Utilities</Category>
+  <ExtraSearchTerms>mail email imap gmail outlook hotmail cleanup storage treemap newsletter spam</ExtraSearchTerms>
+  <Requires>A password of at least 8 characters for the administrator: the container refuses to start without it. Meant for a local network or a VPN.</Requires>
+  <Changes>1.0.0: first public version.</Changes>
+  <Date>2026-12-17</Date>
+  <License>AGPL-3.0-or-later</License>
+
+  <Config Name="Web interface (HTTPS)" Target="8443" Default="8443" Mode="tcp" Description="Port of the web interface. HTTPS only, with a self-signed certificate kept in the appdata folder: the browser shows a warning the first time." Type="Port" Display="always" Required="true" Mask="false"/>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/purgatorius-web" Mode="rw" Description="Accounts, mailbox passwords and sign-in tokens, cache, history, certificate, sessions, and one folder per person. Keep it private and back it up." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Administrator name" Target="PURGATORIUS_USER" Default="admin" Description="Name the administrator signs in with. The administrator can then create other people, each with their own space." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Administrator password" Target="PURGATORIUS_PASSWORD" Default="" Description="At least 8 characters. The container refuses to start without it." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Microsoft application ID" Target="PURGATORIUS_MS_CLIENT_ID" Default="" Description="Application (client) ID used to sign in to Outlook, Hotmail and Live mailboxes. Leave empty to use the one built into the image, registered under the name Purgatorius Web. See the documentation to register your own." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+</Container>

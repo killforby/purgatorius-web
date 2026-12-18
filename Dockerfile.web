@@ -1,0 +1,73 @@
+# Purgatorius en version web, pour un serveur sans ecran (Unraid, NAS...) :
+# l'application se charge directement dans le navigateur (ordinateur ou
+# telephone), en HTTPS, derriere une page de connexion. Ni bureau a distance
+# ni noVNC : voir le Dockerfile voisin pour cette autre formule.
+#
+#   docker build -f Dockerfile.web -t purgatorius-web .
+#   docker run -d --name purgatorius-web -p 8443:8443 -v /chemin/config:/config \
+#     --user 99:100 -e PURGATORIUS_USER=... -e PURGATORIUS_PASSWORD=... purgatorius-web
+#
+# Identifiant et mot de passe (8 caracteres au moins) sont obligatoires : sans
+# eux le serveur refuse de demarrer. Ce sont ceux de l'administrateur, qui peut
+# ensuite creer d'autres personnes, chacune avec son espace. Voir FORK.md,
+# « Version web ».
+# Rien ici n'exige BuildKit : le constructeur classique de Docker suffit.
+#
+# Les premieres etapes sont, a la lettre, celles du Dockerfile voisin : sur
+# une machine qui a deja construit l'image du bureau web, Docker les reprend
+# de son cache au lieu de les refaire.
+
+# --- Node.js : repris de l'image officielle (le depot demande Node 22+).
+FROM node:22-bookworm-slim AS node
+
+# --- Compilation. Meme distribution que l'image finale : le binaire est lie
+# aux bibliotheques GTK et WebKitGTK qu'il y retrouvera.
+FROM ubuntu:24.04 AS compilation
+ARG WAILS_VERSION=v2.17.1
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+WORKDIR /src
+# Go : la version exacte que go.mod demande. Cette couche et les deux suivantes
+# ne sont refaites que si go.mod ou go.sum changent.
+COPY go.mod go.sum ./
+RUN version="$(awk '$1 == "go" { print $2 }' go.mod)" \
+ && curl -fsSL "https://go.dev/dl/go${version}.linux-$(dpkg --print-architecture).tar.gz" | tar -C /usr/local -xz
+ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH
+RUN go install "github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}" && go mod download
+
+COPY . .
+# Tests du depot, a la demande : docker build --build-arg VERIFIER=1 ...
+ARG VERIFIER=0
+RUN if [ "$VERIFIER" = "1" ]; then go vet ./internal/... ./cmd/... && go test ./internal/web/ ./internal/app/ ./internal/microsoft/ ./cmd/purgatorius-web/; fi
+# L'interface (la meme que celle de la fenetre), puis le serveur : un binaire
+# statique, sans GTK ni WebKit.
+RUN cd frontend && npm ci && npm run build
+ARG VERSION=
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /purgatorius-web ./cmd/purgatorius-web
+
+# --- Image finale : le serveur seul.
+FROM alpine:3
+# Autorites de certification (connexions sortantes vers les messageries),
+# reprises de l'etape de compilation : aucun paquet a telecharger ici.
+COPY --from=compilation /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=compilation /purgatorius-web /usr/local/bin/purgatorius-web
+# Donnees (comptes, cache, journal, certificat, sessions) sous
+# /config/xdg/data/purgatorius : le meme rangement que l'image du bureau web.
+ENV HOME=/config XDG_DATA_HOME=/config/xdg/data
+# Le serveur ne tourne pas en root : 99:100 est « nobody:users », le compte des
+# conteneurs sous Unraid (ailleurs : --user, avec un dossier /config qui lui
+# appartient). Le dossier est cree a ce compte pour qu'un volume neuf le soit
+# aussi.
+RUN mkdir -p /config && chown 99:100 /config
+USER 99:100
+VOLUME /config
+EXPOSE 8443
+HEALTHCHECK --interval=30s --timeout=6s --start-period=20s --retries=3 CMD ["/usr/local/bin/purgatorius-web", "-sante"]
+ENTRYPOINT ["/usr/local/bin/purgatorius-web"]

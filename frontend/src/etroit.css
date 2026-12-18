@@ -1,0 +1,24 @@
+/* Ecran etroit (telephone ; voir ecran.js) : ce qui vaut pour toute
+   l'interface. Les regles propres a un ecran ou a un composant sont dans sa
+   feuille de style, sous le meme selecteur :root[data-etroit]. */
+
+/* Tirer la page vers le bas ne la recharge pas : les listes defilent dans
+   leur cadre, et le geste du navigateur partirait par erreur. */
+:root[data-etroit], :root[data-etroit] body { overscroll-behavior-y: contain; }
+
+/* Les fenetres (voile, fenetre, contenu, boutons : meme structure partout)
+   prennent tout l'ecran ; leurs boutons, en bas, toute la largeur. */
+:root[data-etroit] .voile { padding: 0; align-items: stretch; }
+:root[data-etroit] .voile > .fenetre { max-width: none; max-height: none; height: 100%; padding: 16px; border-radius: 0; box-shadow: none; }
+:root[data-etroit] .fenetre .boutons { justify-content: stretch; }
+:root[data-etroit] .fenetre .boutons .btn { flex: 1 1 auto; min-height: 48px; }
+:root[data-etroit] .fenetre .onglets { max-width: 100%; overflow-x: auto; }
+:root[data-etroit] .fenetre .onglets button { min-height: 40px; white-space: nowrap; }
+
+/* Tailles du doigt : boutons, cases, champs. Un champ de 16 px au moins
+   n'est pas agrandi par le navigateur quand on y entre. */
+:root[data-etroit] .btn { min-height: 44px; }
+:root[data-etroit] .champ, :root[data-etroit] input[type="text"], :root[data-etroit] input[type="password"],
+:root[data-etroit] input[type="email"], :root[data-etroit] input[type="number"], :root[data-etroit] input[type="search"],
+:root[data-etroit] select, :root[data-etroit] textarea { font-size: 16px; }
+:root[data-etroit] input[type="checkbox"], :root[data-etroit] input[type="radio"] { width: 20px; height: 20px; flex-shrink: 0; }

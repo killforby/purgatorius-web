@@ -1,7 +1,33 @@
 import { t } from './i18n.js';
+import { courant } from './fournisseurs.js';
 import { fmtTaille } from './format.js';
 
 export const AXES = ['domaine', 'expediteur', 'destinataire', 'titre', 'boite', 'categorie', 'annee', 'mois', 'tranche'];
+
+// Axes proposes pour un compte : les categories sont celles de Gmail, les
+// dossiers ceux d'une boite Outlook ou IMAP generique (un message y est dans
+// un seul dossier).
+export function axesPour(fournisseur) {
+  return fournisseur === 'microsoft' || fournisseur === 'imap' ? AXES.map((a) => (a === 'categorie' ? 'dossier' : a)) : AXES;
+}
+
+// Dossiers par defaut d'Outlook.com : IMAP les nomme toujours en anglais,
+// quelle que soit la langue de la boite. Les autres dossiers gardent leur nom.
+const DOSSIERS_OUTLOOK = { inbox: 'reception', sent: 'envoyes', drafts: 'brouillons', deleted: 'corbeille', junk: 'indesirables', archive: 'archive', outbox: 'sortie' };
+
+// Noms en plus pour une boite IMAP generique : « Trash » y est le nom courant
+// de la corbeille (chez Outlook, c'est « Deleted »).
+const DOSSIERS_IMAP = { trash: 'corbeille' };
+
+export function roleDossier(nom) {
+  const n = String(nom || '').toLowerCase();
+  return DOSSIERS_OUTLOOK[n] || (courant.fournisseur === 'imap' && DOSSIERS_IMAP[n]) || '';
+}
+
+export function libelleDossier(nom) {
+  const role = roleDossier(nom);
+  return role ? t('ms.role.' + role) : nom;
+}
 
 // Libelle affiche d'une valeur d'axe.
 export function libelleValeur(axe, noeud) {
@@ -9,6 +35,7 @@ export function libelleValeur(axe, noeud) {
   if (axe === 'categorie') return t('categorie.' + noeud.cle);
   if (axe === 'tranche') return t('tranche.' + noeud.cle);
   if (axe === 'boite') return t('boite.' + noeud.cle);
+  if (axe === 'dossier' && noeud.cle) return libelleDossier(noeud.cle);
   if (axe === 'destinataire' && !noeud.cle) return t('carte.sansDestinataire');
   return noeud.libelle || noeud.cle;
 }

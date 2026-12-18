@@ -1,0 +1,7 @@
+<CommunityApplications>
+  <Profile>
+    Purgatorius Web: a web version, for Unraid, of Purgatorius, the mailbox treemap and cleanup tool by louis49. This unofficial fork adds Outlook / Hotmail / Live and other IMAP mailboxes next to Gmail, a browser interface behind a login page, separate spaces for several people, a phone layout, and reporting to Signal Spam. Source code (AGPL-3.0), documentation and support (GitHub issues) are in the repository.
+  </Profile>
+  <Icon>https://raw.githubusercontent.com/killforby/purgatorius-web/main/frontend/public/icone-512.png</Icon>
+  <WebPage>https://github.com/killforby/purgatorius-web</WebPage>
+</CommunityApplications>

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/louis49/purgatorius/internal/comptes"
+	"github.com/louis49/purgatorius/internal/generique"
+	"github.com/louis49/purgatorius/internal/historique"
 	"github.com/louis49/purgatorius/internal/secrets"
 	"github.com/louis49/purgatorius/internal/store"
 	"github.com/louis49/purgatorius/internal/synchro"
@@ -21,8 +23,15 @@ type CompteVue struct {
 	Nom             string `json:"nom"`
 	Adresse         string `json:"adresse"`
 	Couleur         string `json:"couleur"`
+	Fournisseur     string `json:"fournisseur"` // "gmail", "microsoft" ou "imap"
 	SynchroComplete bool   `json:"synchroComplete"`
 	DerniereSynchro string `json:"derniereSynchro"` // RFC 3339, vide si jamais
+	// Hote : serveur d'une boite IMAP generique ("" sinon).
+	Hote string `json:"hote"`
+	// LectureSeule : rien ne peut etre ecrit dans cette boite (boite IMAP
+	// generique dont le serveur ne permet pas les ecritures, ou pas encore
+	// synchronisee) ; l'IHM n'y propose aucune ecriture.
+	LectureSeule bool `json:"lectureSeule"`
 }
 
 // EtatApp : ce dont l'IHM a besoin au lancement.
@@ -33,11 +42,17 @@ type EtatApp struct {
 	Version     string      `json:"version"`
 	CoffreRepli bool        `json:"coffreRepli"` // Linux sans coffre : secrets en fichier 0600
 	Systeme     string      `json:"systeme"`     // runtime.GOOS : nomme le coffre dans les textes
-	Erreur      string      `json:"erreur"`      // registre illisible, par exemple
+	SynchroAuto bool        `json:"synchroAuto"` // synchro automatique (voir synchro_auto.go)
+	// Reglages de l'ecran Administration, tels qu'ils s'appliquent.
+	Reglages comptes.Reglages `json:"reglages"`
+	Erreur   string           `json:"erreur"` // registre illisible, par exemple
 }
 
 func vue(c comptes.Compte) CompteVue {
-	v := CompteVue{ID: c.ID, Nom: c.Nom, Adresse: c.Adresse, Couleur: c.Couleur, SynchroComplete: c.SynchroComplete}
+	v := CompteVue{ID: c.ID, Nom: c.Nom, Adresse: c.Adresse, Couleur: c.Couleur, Fournisseur: c.Fournisseur(), SynchroComplete: c.SynchroComplete}
+	if c.Fournisseur() == comptes.FournisseurIMAP {
+		v.Hote, v.LectureSeule = c.Hote, !c.Ecritures
+	}
 	if c.DerniereSynchro != nil {
 		v.DerniereSynchro = c.DerniereSynchro.Format(time.RFC3339)
 	}
@@ -55,7 +70,8 @@ func (a *App) Etat() EtatApp {
 	for _, c := range r.Comptes {
 		e.Comptes = append(e.Comptes, vue(c))
 	}
-	e.Actif, e.Langue = r.Actif, r.Langue
+	e.Actif, e.Langue, e.SynchroAuto = r.Actif, r.Langue, !r.SynchroManuelle
+	e.Reglages = r.Reglages.Effectifs()
 	if _, ok := r.Compte(e.Actif); !ok && len(r.Comptes) > 0 {
 		e.Actif = r.Comptes[0].ID
 	}
@@ -86,11 +102,13 @@ func (a *App) TesterConnexion(adresse, motDePasse string) ResultatTest {
 	return ResultatTest{OK: true, Messages: n}
 }
 
-// ChangerMotDePasse remplace le mot de passe d'application d'un compte (par
-// exemple apres sa revocation : Google les revoque quand le mot de passe du
-// compte change). Le nouveau est d'abord teste aupres de Gmail, en lecture
-// seule ; il n'est enregistre que si le test reussit. Une synchro en cours
-// (avec l'ancien) est arretee : la suivante prendra le nouveau.
+// ChangerMotDePasse remplace le mot de passe d'un compte : mot de passe
+// d'application d'un compte Gmail (par exemple apres sa revocation : Google
+// les revoque quand le mot de passe du compte change), mot de passe de la
+// boite pour un compte IMAP generique. Le nouveau est d'abord teste aupres du
+// serveur du compte, en lecture seule ; il n'est enregistre que si le test
+// reussit. Une synchro en cours (avec l'ancien) est arretee : la suivante
+// prendra le nouveau.
 func (a *App) ChangerMotDePasse(id, motDePasse string) ResultatTest {
 	r, err := comptes.Lire()
 	if err != nil {
@@ -100,11 +118,24 @@ func (a *App) ChangerMotDePasse(id, motDePasse string) ResultatTest {
 	if !ok {
 		return ResultatTest{Code: synchro.ErreurAutre, Detail: "compte inconnu"}
 	}
-	mdp := strings.ReplaceAll(motDePasse, " ", "")
-	if mdp == "" {
-		return ResultatTest{Code: synchro.ErreurAuthentification}
+	var mdp string
+	var res ResultatTest
+	switch c.Fournisseur() {
+	case comptes.FournisseurGmail:
+		// Les espaces d'un mot de passe d'application ne sont que de
+		// l'affichage.
+		if mdp = strings.ReplaceAll(motDePasse, " ", ""); mdp == "" {
+			return ResultatTest{Code: synchro.ErreurAuthentification}
+		}
+		res = a.TesterConnexion(c.Adresse, mdp)
+	case comptes.FournisseurIMAP:
+		// Le mot de passe d'une boite est pris tel quel, espaces compris.
+		mdp = motDePasse
+		t := a.controlerBoiteIMAP(c.IdentifiantIMAP(), mdp, c.Hote, c.Port)
+		res = ResultatTest{OK: t.OK, Messages: t.Messages, Code: t.Code, Detail: t.Detail}
+	default:
+		return ResultatTest{Code: synchro.ErreurAutre, Detail: "ce compte n'a pas de mot de passe"}
 	}
-	res := a.TesterConnexion(c.Adresse, mdp)
 	if !res.OK {
 		return res
 	}
@@ -115,6 +146,7 @@ func (a *App) ChangerMotDePasse(id, motDePasse string) ResultatTest {
 		journaliserCoffre(id, err)
 		return ResultatTest{Code: "coffre", Detail: err.Error()}
 	}
+	a.noterMotDePasseRefuse(id, false)
 	return res
 }
 
@@ -131,14 +163,26 @@ func journaliserCoffre(id string, err error) {
 
 // NouveauCompte : saisie du formulaire de creation de profil.
 type NouveauCompte struct {
-	Nom        string `json:"nom"`
-	Adresse    string `json:"adresse"`
-	Couleur    string `json:"couleur"`
+	Nom     string `json:"nom"`
+	Adresse string `json:"adresse"`
+	Couleur string `json:"couleur"`
+	// MotDePasse d'application (Gmail) ou de la boite (IMAP generique). Vide
+	// pour un compte Microsoft, dont le secret vient de la connexion qui
+	// vient d'aboutir.
 	MotDePasse string `json:"motDePasse"`
+	// Fournisseur : "gmail" (ou vide), "microsoft" ou "imap".
+	Fournisseur string `json:"fournisseur"`
+	// Boite IMAP generique : serveur (port 0 : 993) et identifiant de
+	// connexion (vide : l'adresse).
+	Hote        string `json:"hote"`
+	Port        int    `json:"port"`
+	Identifiant string `json:"identifiant"`
 }
 
-// AjouterCompte range le mot de passe dans le coffre, enregistre le compte (ou
-// met a jour un compte de meme adresse) et en fait le compte actif.
+// AjouterCompte range le secret dans le coffre (mot de passe d'application
+// pour Gmail, jeton de rafraichissement pour Microsoft, mot de passe de la
+// boite pour IMAP), enregistre le compte (ou met a jour un compte de meme
+// adresse) et en fait le compte actif.
 func (a *App) AjouterCompte(n NouveauCompte) (CompteVue, error) {
 	adresse := comptes.NormaliserAdresse(n.Adresse)
 	if !comptes.AdresseValide(adresse) {
@@ -151,28 +195,68 @@ func (a *App) AjouterCompte(n NouveauCompte) (CompteVue, error) {
 	if nom == "" {
 		nom = adresse
 	}
-	mdp := strings.ReplaceAll(n.MotDePasse, " ", "")
-	if mdp == "" {
-		return CompteVue{}, errors.New("mot de passe d'application vide")
+	mode, secret := comptes.ModeMotDePasseApp, strings.ReplaceAll(n.MotDePasse, " ", "")
+	hote, port, identifiant := "", 0, ""
+	switch n.Fournisseur {
+	case "", comptes.FournisseurGmail:
+		if secret == "" {
+			return CompteVue{}, errors.New("mot de passe d'application vide")
+		}
+	case comptes.FournisseurMicrosoft:
+		j := a.jetonsEnAttente(adresse)
+		if j == nil {
+			return CompteVue{}, errors.New("connexion Microsoft absente ou abandonnee")
+		}
+		mode, secret = comptes.ModeOAuthMicrosoft, j.Rafraichissement
+	case comptes.FournisseurIMAP:
+		// Le mot de passe d'une boite est garde tel qu'il a ete saisi,
+		// espaces compris.
+		if n.MotDePasse == "" {
+			return CompteVue{}, errors.New("mot de passe vide")
+		}
+		var err error
+		if hote, port, err = generique.ValiderServeur(n.Hote, n.Port); err != nil {
+			return CompteVue{}, err
+		}
+		if identifiant = strings.TrimSpace(n.Identifiant); identifiant == adresse {
+			identifiant = ""
+		}
+		mode, secret = comptes.ModeMotDePasseIMAP, n.MotDePasse
+	default:
+		return CompteVue{}, errors.New("fournisseur de messagerie inconnu")
 	}
 	id := comptes.ID(adresse)
-	if err := secrets.Ecrire(secrets.Cle{ID: id, Adresse: adresse}, mdp); err != nil {
+	if err := secrets.Ecrire(secrets.Cle{ID: id, Adresse: adresse}, secret); err != nil {
 		journaliserCoffre(id, err)
 		return CompteVue{}, fmt.Errorf("coffre du systeme : %w", err)
 	}
 	var cv CompteVue
 	_, err := comptes.Modifier(func(r *comptes.Registre) error {
 		if c, ok := r.Compte(id); ok {
-			c.Nom, c.Couleur = nom, n.Couleur
+			c.Nom, c.Couleur, c.Mode = nom, n.Couleur, mode
+			if c.Hote != hote || c.Port != port {
+				// Autre serveur : ce que l'ancien permettait ne vaut plus,
+				// la prochaine synchro le dira.
+				c.Ecritures = false
+			}
+			c.Hote, c.Port, c.Identifiant = hote, port, identifiant
 			cv = vue(*c)
 		} else {
-			c := comptes.Compte{ID: id, Nom: nom, Adresse: adresse, Couleur: n.Couleur, Mode: comptes.ModeMotDePasseApp, CreeLe: time.Now().UTC()}
+			c := comptes.Compte{ID: id, Nom: nom, Adresse: adresse, Couleur: n.Couleur, Mode: mode, CreeLe: time.Now().UTC(),
+				Hote: hote, Port: port, Identifiant: identifiant}
 			r.Comptes = append(r.Comptes, c)
 			cv = vue(c)
 		}
 		r.Actif = id
 		return nil
 	})
+	if err == nil && mode == comptes.ModeOAuthMicrosoft {
+		a.AnnulerConnexionMicrosoft() // la connexion a servi : ses jetons quittent la memoire
+		a.oublierApercu(id)           // compte reconnecte : l'ancien jeton d'acces aussi
+	}
+	if err == nil {
+		a.noterMotDePasseRefuse(id, false) // nouveau mot de passe : la synchro automatique reprend
+	}
 	return cv, err
 }
 
@@ -247,6 +331,14 @@ func (a *App) SupprimerCompte(id string) error {
 	}()
 	if err := a.arreterSynchro(id, 10*time.Second); err != nil {
 		return err
+	}
+	a.oublierApercu(id)
+	a.OublierRechercheTexte(id)
+	a.oublierDesinscriptions(id)
+	a.oublierSynchroAuto(id)
+	a.oublierBlocages(id)
+	if _, err := historique.OublierCompte(id); err != nil {
+		log.Printf("historique : actions du compte %s non retirees (%v)", id, err)
 	}
 	a.fermerLecteur(id)
 	r, err := comptes.Lire()

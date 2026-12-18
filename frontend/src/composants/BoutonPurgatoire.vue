@@ -65,4 +65,8 @@ function deposer(ev) {
 .taille { background: var(--acc); }
 .nombre { background: var(--jauge-nombre); }
 .gain { font-size: 11px; line-height: 14px; color: var(--sec); text-align: left; }
+/* Ecran etroit : l'icone et les deux chiffres, sans le nom ni les jauges. */
+:root[data-etroit] .purgatoire { gap: 8px; padding: 0 10px; }
+:root[data-etroit] .nom, :root[data-etroit] .piste { display: none; }
+:root[data-etroit] .jauges { grid-template-columns: auto; }
 </style>

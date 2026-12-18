@@ -81,6 +81,7 @@ func (a *App) Carte(id string, r cache.RequeteCarte) (cache.Niveau, error) {
 	if err != nil {
 		return cache.Niveau{}, err
 	}
+	a.joindreRecherche(id, &r.Mots)
 	return c.Carte(r)
 }
 
@@ -91,6 +92,7 @@ func (a *App) DetailCarte(id string, q cache.RequeteDetail) (cache.Detail, error
 	if err != nil {
 		return cache.Detail{}, err
 	}
+	a.joindreRecherche(id, &q.Mots)
 	return c.DetailCarte(q)
 }
 
@@ -101,6 +103,7 @@ func (a *App) IndexListe(id string, r cache.RequeteListe) (cache.IndexListe, err
 	if err != nil {
 		return cache.IndexListe{}, err
 	}
+	a.joindreRecherche(id, &r.Mots)
 	return c.IndexListe(r)
 }
 
@@ -129,6 +132,7 @@ func (a *App) EnvoyerBlocPurgatoire(id string, r cache.RequeteBloc) (cache.Lot, 
 	if err != nil {
 		return cache.Lot{}, err
 	}
+	a.joindreRecherche(id, &r.Mots)
 	return c.EnvoyerBlocPurgatoire(r)
 }
 
