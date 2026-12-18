@@ -161,9 +161,13 @@ docker build -f Dockerfile.web -t purgatorius-web .
 
 - **Réseau local ou VPN seulement.** L'interface peut déplacer et supprimer du courrier :
   ne l'exposez pas directement sur Internet.
-- **Le dossier `/config` est privé.** Il contient les mots de passe des boîtes, les
-  jetons de connexion et le cache. Ne le partagez pas, et sauvegardez-le comme une
-  donnée personnelle.
+- **Le dossier `/config` est privé.** Il contient les mots de passe des boîtes et les
+  jetons de connexion, en clair, ainsi que le cache. Ne le partagez pas, ne l'exportez
+  pas en partage réseau, et sauvegardez-le comme une donnée personnelle.
+- **Restez à jour.** Chaque version publiée est reconstruite avec les dernières
+  corrections de sécurité de Go ; une image installée ne se met pas à jour seule. Ce
+  qu'une relecture de sécurité a trouvé et corrigé, et ce qui reste à savoir, est
+  décrit dans [FORK.md](FORK.md), « Relecture de sécurité ».
 - **Rien ne part ailleurs.** Aucune télémétrie, aucun serveur du projet entre vous et
   vos messageries. Le détail est dans [PRIVACY.md](PRIVACY.md).
 - **Comptes Microsoft.** L'application est enregistrée chez Microsoft sous le nom

@@ -6,6 +6,10 @@ package web
 // moment de la connexion : elle tombe des que la personne change de mot de
 // passe, est desactivee ou retiree. Les sessions survivent au redemarrage du
 // serveur (fichier lisible par son seul proprietaire).
+//
+// Un sceau porte sur l'empreinte du mot de passe (PBKDF2), jamais sur le mot
+// de passe lui-meme : ce fichier n'offre rien de plus rapide a essayer, pour
+// retrouver un mot de passe, que le registre des personnes.
 
 import (
 	"crypto/hmac"
@@ -131,6 +135,33 @@ func (s *sessions) sceller(elements ...string) string {
 		mac.Write([]byte(e))
 	}
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// selAdmin : le sel de l'empreinte du mot de passe de l'administrateur. Il
+// derive de la cle de l'installation : propre a ce serveur, et le meme d'un
+// demarrage a l'autre (le sceau de l'administrateur, donc ses sessions,
+// survivent au redemarrage).
+func (s *sessions) selAdmin() []byte {
+	mac := hmac.New(sha256.New, s.cle)
+	mac.Write([]byte("purgatorius : sel de l'administrateur"))
+	return mac.Sum(nil)[:tailleSel]
+}
+
+// remplacerSceau donne le sceau nouveau aux sessions de la personne qui
+// portent encore le sceau ancien (passage d'une version a la suivante).
+func (s *sessions) remplacerSceau(qui, ancien, nouveau string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change := false
+	for _, x := range s.parHache {
+		if x.Qui == qui && hmac.Equal([]byte(x.Sceau), []byte(ancien)) {
+			x.Sceau = nouveau
+			change = true
+		}
+	}
+	if change {
+		s.garder()
+	}
 }
 
 // ecrire range les sessions (s.mu tenu, ou avant tout partage).

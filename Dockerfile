@@ -7,6 +7,13 @@
 # Voir FORK.md pour les reglages (acces protege, identifiant Microsoft).
 # Rien ici n'exige BuildKit : le constructeur classique de Docker suffit.
 
+# --- Go : repris de l'image officielle. « 1.27 » y designe le dernier
+# correctif de la serie (1.27.5, puis 1.27.6...) : chaque construction prend
+# les corrections de securite de la bibliotheque standard parues depuis, sans
+# rien changer ici. La serie doit etre celle de go.mod (verifie plus bas).
+ARG GO_SERIE=1.27
+FROM golang:${GO_SERIE} AS go
+
 # --- Node.js : repris de l'image officielle (le depot demande Node 22+).
 FROM node:22-bookworm-slim AS node
 
@@ -23,13 +30,19 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
+COPY --from=go /usr/local/go /usr/local/go
+# GOTOOLCHAIN=local : Go ne va pas chercher une autre version de lui-meme.
+ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH GOTOOLCHAIN=local
+
 WORKDIR /src
-# Go : la version exacte que go.mod demande. Cette couche et les deux suivantes
-# ne sont refaites que si go.mod ou go.sum changent.
+# Les deux couches suivantes ne sont refaites que si go.mod ou go.sum changent.
 COPY go.mod go.sum ./
-RUN version="$(awk '$1 == "go" { print $2 }' go.mod)" \
- && curl -fsSL "https://go.dev/dl/go${version}.linux-$(dpkg --print-architecture).tar.gz" | tar -C /usr/local -xz
-ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH
+# La serie de Go installee est-elle celle que go.mod demande ? Sinon la
+# construction s'arrete ici, en disant quoi changer.
+RUN voulu="$(awk '$1 == "go" { print $2 }' go.mod | cut -d. -f1,2)" \
+ && eu="$(go env GOVERSION | sed 's/^go//' | cut -d. -f1,2)" \
+ && if [ -z "$voulu" ] || [ "$voulu" != "$eu" ]; then echo "Go $eu installe, go.mod demande la serie $voulu : construire avec --build-arg GO_SERIE=$voulu" >&2; exit 1; fi \
+ && go version
 RUN go install "github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}" && go mod download
 
 COPY . .

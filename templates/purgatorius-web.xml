@@ -22,8 +22,8 @@
   <Category>Productivity: Tools:Utilities</Category>
   <ExtraSearchTerms>mail email imap gmail outlook hotmail cleanup storage treemap newsletter spam</ExtraSearchTerms>
   <Requires>A password of at least 8 characters for the administrator: the container refuses to start without it. Meant for a local network or a VPN.</Requires>
-  <Changes>1.0.0: first public version.</Changes>
-  <Date>2026-12-17</Date>
+  <Changes>1.0.1: security update (sign-in attempt limiter reworked, security fixes of the Go standard library, stronger session file). 1.0.0: first public version.</Changes>
+  <Date>2026-12-18</Date>
   <License>AGPL-3.0-or-later</License>
 
   <Config Name="Web interface (HTTPS)" Target="8443" Default="8443" Mode="tcp" Description="Port of the web interface. HTTPS only, with a self-signed certificate kept in the appdata folder: the browser shows a warning the first time." Type="Port" Display="always" Required="true" Mask="false"/>

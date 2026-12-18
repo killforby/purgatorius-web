@@ -13,7 +13,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strconv"
 )
 
 // changerMotDePasse : la personne connectee remplace son mot de passe. Ses
@@ -33,8 +32,7 @@ func (s *Serveur) changerMotDePasse(w http.ResponseWriter, r *http.Request) {
 	}
 	poste := posteDe(r)
 	if d := s.garde.attente(poste); d > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(secondes(d)))
-		repondre(w, http.StatusTooManyRequests, reponse{Code: "attente", Secondes: secondes(d)})
+		refuserAttente(w, d)
 		return
 	}
 	var saisie struct {
@@ -47,15 +45,28 @@ func (s *Serveur) changerMotDePasse(w http.ResponseWriter, r *http.Request) {
 	// Le mot de passe actuel est redemande : une session laissee ouverte sur
 	// un appareil ne suffit pas a s'approprier le compte.
 	u, _ := s.registre.parID(qui.id)
+	compte := compteDe(u.Identifiant)
+	if d, ok := s.garde.entrer(poste); !ok {
+		refuserAttente(w, d)
+		return
+	}
+	juge := false
+	defer func() {
+		if !juge {
+			s.garde.abandon(poste)
+		}
+	}()
 	s.hachage <- struct{}{}
 	bon := u.correspond(saisie.Actuel)
 	<-s.hachage
+	juge = true
 	if !bon {
-		s.garde.echec(poste)
+		s.garde.echec(poste, compte)
 		s.pause(delaiEchec)
 		repondre(w, http.StatusForbidden, reponse{Code: "refus", Secondes: secondes(s.garde.attente(poste))})
 		return
 	}
+	s.garde.succes(poste, compte)
 	if err := s.registre.definirMotDePasse(qui.id, saisie.Nouveau, false); err != nil {
 		if !refuserMotDePasse(w, err) {
 			repondre(w, http.StatusInternalServerError, reponse{Code: "demande"})

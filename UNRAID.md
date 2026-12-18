@@ -115,11 +115,16 @@ bar, a long press for the message menu, and the Back button closes what is open.
 
 - Use it on your local network or through a VPN. Do not expose it directly to the
   Internet: the interface can move and delete mail.
-- The appdata folder holds mailbox passwords and sign-in tokens (in files readable by
-  the container account only), the caches and the certificate key. Do not share it, and
-  back it up like any private data.
+- The appdata folder holds mailbox passwords and sign-in tokens, unencrypted (in files
+  readable by the container account only), the caches and the certificate key. Do not
+  share it, and back it up like any private data. On Unraid the container account is
+  `nobody`, the same as other containers and network shares: do not export the
+  `appdata` share over the network.
+- Keep the container up to date. Each published version is rebuilt with the latest
+  security fixes of Go; an installed image does not update itself.
 - Sign-in attempts are limited, sessions last 30 days after their last use, and every
-  call needs a session. Details in FORK.md, "Ce qui protège l'accès".
+  call needs a session. Details in FORK.md, "Ce qui protège l'accès" and "Relecture de
+  sécurité" (what a security review found and fixed in 1.0.1, and what remains).
 - Behind a reverse proxy: the container speaks HTTPS with its self-signed certificate, so
   the proxy must use an `https` upstream and accept that certificate. The sign-in
   limiter then sees the address of the proxy, not of each visitor.

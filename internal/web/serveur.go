@@ -16,6 +16,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,7 +110,8 @@ type personne struct {
 // Serveur : le gestionnaire HTTP de la version web.
 type Serveur struct {
 	// L'administrateur : son identifiant, et l'empreinte de son mot de passe
-	// calculee au demarrage (le mot de passe lui-meme n'est pas garde).
+	// calculee au demarrage (le mot de passe lui-meme n'est pas garde). Son
+	// sceau porte sur cette empreinte.
 	adminNom             string
 	adminCondense        [sha256.Size]byte
 	adminSel, adminHache []byte
@@ -164,17 +166,22 @@ func Nouveau(opt Options) (*Serveur, error) {
 	}
 	s := &Serveur{
 		adminNom: opt.Utilisateur, adminCondense: sha256.Sum256([]byte(opt.Utilisateur)), adminIterations: iterationsMotDePasse,
-		adminSceau: ss.sceller(opt.Utilisateur, opt.MotDePasse), hachage: make(chan struct{}, 2),
+		adminSel: ss.selAdmin(), hachage: make(chan struct{}, 2),
 		registre: reg, moteurs: opt.Moteurs, suspendus: map[string]bool{}, fichiers: opt.Interface, sessions: ss,
 		garde: nouvelleGarde(opt.Maintenant), maintenant: opt.Maintenant, pause: opt.Pause, arret: make(chan struct{}),
-	}
-	if s.adminSel, err = nouveauSel(); err != nil {
-		return nil, err
 	}
 	if s.selFactice, err = nouveauSel(); err != nil {
 		return nil, err
 	}
 	s.adminHache = hacher(opt.MotDePasse, s.adminSel, s.adminIterations)
+	// Le sceau de l'administrateur porte sur l'empreinte de son mot de passe,
+	// comme celui des autres personnes : qui lirait le fichier des sessions
+	// n'y trouve rien de plus rapide a essayer que cette empreinte.
+	s.adminSceau = ss.sceller("a", opt.Utilisateur, hex.EncodeToString(s.adminHache))
+	// Jusqu'a la version 1.0.0, il portait sur le mot de passe lui-meme. Les
+	// sessions ouvertes alors sont gardees, sous le nouveau sceau : l'ancien
+	// disparait du fichier.
+	ss.remplacerSceau(IDAdmin, ss.sceller(opt.Utilisateur, opt.MotDePasse), s.adminSceau)
 	ss.elaguer(s.sceauDe)
 	for _, u := range reg.lister() {
 		if strings.EqualFold(u.Identifiant, opt.Utilisateur) {
@@ -521,15 +528,20 @@ func refuserMotDePasse(w http.ResponseWriter, err error) bool {
 	return true
 }
 
+// refuserAttente repond a un essai qui n'est pas examine : trop d'essais.
+func refuserAttente(w http.ResponseWriter, d time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(secondes(d)))
+	repondre(w, http.StatusTooManyRequests, reponse{Code: "attente", Secondes: secondes(d)})
+}
+
 func (s *Serveur) connexion(w http.ResponseWriter, r *http.Request) {
 	if !s.deLaPage(w, r) {
 		return
 	}
 	poste := posteDe(r)
 	if d := s.garde.attente(poste); d > 0 {
-		// Trop d'essais : celui-ci n'est meme pas examine.
-		w.Header().Set("Retry-After", strconv.Itoa(secondes(d)))
-		repondre(w, http.StatusTooManyRequests, reponse{Code: "attente", Secondes: secondes(d)})
+		// Trop d'essais : celui-ci n'est meme pas lu.
+		refuserAttente(w, d)
 		return
 	}
 	var saisie struct {
@@ -542,16 +554,30 @@ func (s *Serveur) connexion(w http.ResponseWriter, r *http.Request) {
 	if !lireCorps(w, r, tailleMaxConnexion, &saisie) {
 		return
 	}
+	// L'essai est reserve avant d'etre examine : des essais envoyes en meme
+	// temps ne passent pas plus nombreux que des essais envoyes a la suite.
+	compte := compteDe(saisie.Utilisateur)
+	if d, ok := s.garde.entrer(poste); !ok {
+		refuserAttente(w, d)
+		return
+	}
+	juge := false
+	defer func() {
+		if !juge {
+			s.garde.abandon(poste)
+		}
+	}()
 	qui, provisoire, ok := s.authentifier(saisie.Utilisateur, saisie.MotDePasse)
+	juge = true
 	if !ok {
-		s.garde.echec(poste)
+		s.garde.echec(poste, compte)
 		s.pause(delaiEchec)
 		// Ni l'identifiant ni le mot de passe essayes ne vont au journal.
 		log.Printf("web : connexion refusee depuis %s", poste)
 		repondre(w, http.StatusUnauthorized, reponse{Code: "refus", Secondes: secondes(s.garde.attente(poste))})
 		return
 	}
-	s.garde.succes(poste)
+	s.garde.succes(poste, compte)
 	if provisoire {
 		// Le mot de passe vient de l'administrateur : pas de session tant
 		// que la personne n'en a pas choisi un autre.

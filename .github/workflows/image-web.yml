@@ -59,11 +59,20 @@ jobs:
 
       # VERIFIER=1 : les tests du serveur et du moteur sont joues pendant la
       # construction ; un echec arrete tout avant la publication.
+      # --pull : les images de base (Go, Node.js, Alpine) sont reprises a leur
+      # dernier correctif, et non telles que la machine les a deja en cache.
+      # La serie de Go est celle de go.mod ; le Dockerfile en prend le dernier
+      # correctif paru.
       - name: Construire l'image
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          docker build -f Dockerfile.web --build-arg VERIFIER=1 --build-arg VERSION="$VERSION" \
+          serie="$(awk '$1 == "go" { print $2 }' go.mod | cut -d. -f1,2)"
+          if ! [[ "$serie" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "Serie de Go illisible dans go.mod : '$serie'"
+            exit 1
+          fi
+          docker build --pull -f Dockerfile.web --build-arg GO_SERIE="$serie" --build-arg VERIFIER=1 --build-arg VERSION="$VERSION" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.licenses=AGPL-3.0-or-later" \

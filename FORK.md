@@ -25,9 +25,10 @@ Le chemin Gmail n'est pas modifié.
 | 9 | Version web : l'application servie directement au navigateur (HTTPS, page de connexion), sans bureau à distance | faite ; image construite et utilisée sur un vrai serveur Unraid, avec de vraies boîtes Hotmail et Free |
 | 10 | Version web : plusieurs personnes, chacune avec son espace (un moteur et un dossier par personne, gestion par l'administrateur) | faite ; image construite et essayée sur un vrai serveur Unraid |
 | 11 | Version web : mise en page pour téléphone (une colonne, tiroir, vue Liste, actions en bas, appui long, bouton Retour) | faite ; vérifiée ici sur un téléphone simulé, puis confirmée sur un vrai téléphone Android (Chrome) |
-| 12 | Préparation de la publication : plus d'identifiant Microsoft emprunté dans le code, modèle Unraid et `ca_profile.xml`, image construite et publiée par GitHub, numéro de version, lien vers le code source | faite ; le flux GitHub et le modèle n'ont pas encore servi sur un vrai dépôt |
+| 12 | Préparation de la publication : plus d'identifiant Microsoft emprunté dans le code, modèle Unraid et `ca_profile.xml`, image construite et publiée par GitHub, numéro de version, lien vers le code source | faite ; le flux GitHub a construit et publié l'image 1.0.0 ; le modèle n'a pas encore servi dans Unraid |
 | 13 | Vue Liste sur ordinateur (sélecteur Carte / Liste, mêmes gestes que la carte) ; reconnexion d'une boîte Outlook déjà remplie | faite ; vérifiée ici, la reconnexion confirmée sur une vraie boîte Hotmail |
-| 14 | Publication : dépôt public, première image publiée, soumission aux Community Applications d'Unraid | à faire ; l'identifiant d'application Microsoft du fork est enregistré et fourni avec le code |
+| 14 | Publication : dépôt public, première image publiée, soumission aux Community Applications d'Unraid | dépôt public et image 1.0.0 publiée, utilisée sur un vrai serveur Unraid ; la connexion Microsoft avec l'identifiant du fork est confirmée sur une vraie boîte Hotmail ; soumission aux Community Applications à faire |
+| 15 | Relecture de sécurité, version 1.0.1 : limite des essais de connexion refaite, sceau de l'administrateur calculé sur l'empreinte de son mot de passe, Go repris à son dernier correctif à chaque construction de l'image | faite ; vérifiée ici sur le vrai binaire (voir « Relecture de sécurité ») ; l'image n'a pas été construite ici (pas de Docker) |
 
 Une boîte Outlook se synchronise, s'explore dans la carte, alimente le Purgatoire, et
 celui-ci se vide dans la corbeille d'Outlook. Tout a été vérifié contre un faux serveur
@@ -912,18 +913,29 @@ les demandes de désinscription et les signalements : rien n'est servi sans conn
   certificat auto-signé, gardé avec les données (`web/certificat.pem`, `web/cle.pem`) et
   refait avant son expiration : le navigateur affiche un avertissement à accepter une
   fois (et une nouvelle fois quand le certificat est refait, tous les deux ans environ).
-- **Essais limités.** Après 5 refus de suite depuis un même poste, 30 secondes d'attente,
+- **Essais limités.** Après 5 refus depuis un même poste, 30 secondes d'attente,
   doublées à chaque nouveau refus, jusqu'à 15 minutes ; pendant l'attente, aucun essai
-  n'est examiné, même avec le bon mot de passe. Une seconde limite couvre des essais
-  venus de nombreux postes. La réponse est la même, et coûte le même calcul, que
-  l'identifiant existe ou non, soit désactivé, ou que le mot de passe soit faux.
+  n'est examiné, même avec le bon mot de passe. Un essai est compté dès qu'il se
+  présente, avant d'être examiné : des essais envoyés en même temps ne passent pas plus
+  nombreux que des essais envoyés à la suite (les autres sont refusés aussitôt). Chaque
+  refus est retenu avec le compte qu'il visait, et une connexion réussie n'efface que
+  les refus de son poste sur son propre compte : se connecter à son compte ne rend pas
+  d'essais sur celui d'un autre. Une seconde limite couvre des essais venus de nombreux
+  postes : 20 refus retenus en 24 heures, tous postes confondus, puis la même attente
+  qui double ; elle ne s'efface qu'avec le temps. La réponse est la même, et coûte le
+  même calcul, que l'identifiant existe ou non, soit désactivé, ou que le mot de passe
+  soit faux.
 - **Session.** Après connexion, le navigateur reçoit un cookie qu'il ne renvoie qu'à ce
   serveur, en HTTPS, jamais à la demande d'un autre site, et que les scripts de la page
   ne peuvent pas lire. Le serveur n'en garde qu'une empreinte. Une session appartient à
   une personne, dure 30 jours après sa dernière utilisation et survit au redémarrage du
   conteneur ; elle tombe dès que la personne change de mot de passe, est désactivée ou
   supprimée (et, pour l'administrateur, dès que son identifiant ou son mot de passe
-  change sur le conteneur). « Se déconnecter » est dans Administration, Réglages.
+  change sur le conteneur). « Se déconnecter » est dans Administration, Réglages. Le
+  fichier des sessions (`web/sessions.json`) ne garde ni mot de passe ni rien qui
+  permette d'en essayer plus vite que l'empreinte elle-même : le sceau de chaque
+  session porte sur cette empreinte (PBKDF2), pour l'administrateur comme pour les
+  autres personnes.
 - **Demandes d'un autre site refusées.** Un appel au moteur, un changement de mot de
   passe ou une action sur les personnes doit venir de la page elle-même : un site ouvert
   dans le même navigateur ne peut rien déclencher, même si la session est ouverte.
@@ -940,6 +952,60 @@ interne, et ce que chaque moteur écrit, précédé de cet identifiant ; jamais 
 identifiant de connexion ni un mot de passe. Chaque moteur tient aussi son propre
 `purgatorius.log` dans son dossier.
 
+### Relecture de sécurité
+
+Avant la soumission aux Community Applications, le code de la version web a été relu
+pour sa sécurité : failles connues des dépendances (`npm audit`, `govulncheck` sur le
+binaire), serveur web, traitement du contenu des messages, rangement des secrets, image
+et flux de publication. La version 1.0.1 corrige ce que la relecture a trouvé dans la
+1.0.0 :
+
+- **Go périmé dans l'image.** L'image était construite avec la version de Go écrite
+  dans `go.mod` (1.27.0), à laquelle manquaient les corrections de sécurité parues
+  depuis dans la bibliothèque standard (serveur HTTP, TLS, certificats). `Dockerfile` et
+  `Dockerfile.web` reprennent maintenant Go de l'image officielle `golang`, au dernier
+  correctif de la série que `go.mod` demande ; le flux de publication reprend les
+  images de base à chaque construction (`--pull`). `go.mod` demande Go 1.27.5 au moins,
+  et `golang.org/x/net` est à jour. Une image publiée ne se met pas à jour seule : il
+  faut publier une nouvelle version pour qu'elle reçoive les corrections suivantes.
+- **Limite des essais contournable.** Des essais envoyés en même temps étaient tous
+  examinés (60 sur 60, pour 5 permis), le compteur n'étant mis à jour qu'après
+  l'examen ; et une connexion réussie remettait tous les compteurs à zéro, même ceux
+  d'un autre compte (une personne invitée pouvait essayer sans fin des mots de passe
+  sur le compte de l'administrateur). Voir « Essais limités » ci-dessus pour la règle
+  actuelle.
+- **Sceau de l'administrateur.** Dans le fichier des sessions, il était calculé sur son
+  mot de passe lui-même : une copie du fichier permettait d'essayer des mots de passe
+  bien plus vite que l'empreinte ne le veut. Il porte maintenant sur l'empreinte. Les
+  sessions ouvertes sous la 1.0.0 sont gardées, et l'ancien sceau disparaît du fichier
+  au premier démarrage.
+
+Ce que la relecture n'a pas trouvé à redire : aucun contenu de message n'est interprété
+par la page (ni HTML ni lien actif), les demandes de désinscription ne peuvent pas viser
+le réseau local, aucune vérification de certificat n'est désactivée, et les demandes
+venues d'un autre site sont refusées.
+
+Ce qui reste vrai, et qu'il faut savoir :
+
+- **Les secrets des boîtes sont en clair dans le dossier de données** (mots de passe
+  IMAP, jeton Microsoft, compte Signal Spam), dans des fichiers lisibles par le seul
+  compte du serveur : un conteneur n'a pas de coffre du système. Sous Unraid, ce compte
+  (`nobody`) est aussi celui des autres conteneurs et des partages réseau : ne pas
+  exporter le partage `appdata`, et traiter ses sauvegardes comme des données privées.
+- **Le mot de passe de l'administrateur est en clair dans les réglages du conteneur**
+  (variable d'environnement), comme pour tout conteneur.
+- **Quelqu'un du réseau peut empêcher de nouvelles connexions** en multipliant les
+  essais refusés (la limite d'ensemble vaut pour tous). Les sessions déjà ouvertes
+  continuent de fonctionner.
+- **Une personne connectée peut faire essayer par le serveur une connexion vers une
+  machine du réseau**, en ajoutant une boîte IMAP à l'adresse de son choix.
+- La relecture est celle de l'auteur du code, pas un audit indépendant, et n'a pas
+  porté sur l'image publiée elle-même.
+
+Pour être prévenu des failles à venir dans les dépendances : activer les alertes
+Dependabot du dépôt (Settings, Advanced Security). Elles ne couvrent ni la version de
+Go ni l'image de base.
+
 ### Limites
 
 - Prévu pour le réseau local. Depuis l'extérieur, passer par un VPN : le serveur n'est
@@ -952,14 +1018,16 @@ identifiant de connexion ni un mot de passe. Chaque moteur tient aussi son propr
   propose sans doute pas d'installer la page comme une application : le raccourci
   d'écran d'accueil s'ouvre alors dans le navigateur, avec sa barre d'adresse.
 - L'identifiant d'application du fork (voir « Identifiant d'application ») est
-  enregistré, mais la connexion avec lui n'a pas pu être essayée ici, Microsoft n'étant
-  pas joignable depuis l'environnement de test : elle reste à confirmer sur une vraie
-  boîte. Éditeur non vérifié auprès de Microsoft : un compte professionnel ou scolaire
+  enregistré, et la connexion avec lui est confirmée sur une vraie boîte Hotmail ; elle
+  n'a pas pu être essayée ici, Microsoft n'étant pas joignable depuis l'environnement de
+  test. Éditeur non vérifié auprès de Microsoft : un compte professionnel ou scolaire
   peut demander l'accord d'un administrateur de son organisation.
-- Publication (étape 4) : le flux GitHub et le modèle Unraid sont vérifiés ici par des
-  outils (actionlint et shellcheck, analyse du XML, mêmes essais que le flux rejoués sur
-  le binaire), pas encore par un vrai passage sur GitHub ni par l'analyse du site des
-  Community Applications. L'image n'a pas été construite ici (pas de Docker).
+- Publication (étape 4) : le flux GitHub a construit, essayé et publié l'image 1.0.0,
+  qui tourne sur un vrai serveur Unraid. Le modèle Unraid n'est vérifié ici que par des
+  outils (analyse du XML) : il n'a pas encore servi dans Unraid ni passé l'analyse du
+  site des Community Applications. L'image n'a jamais été construite ici (pas de
+  Docker) : chaque changement du `Dockerfile.web` est essayé pour la première fois par
+  le flux GitHub, qui s'arrête avant de publier si la construction ou l'essai échouent.
 - Une seule personne (étape 1) : construite et utilisée sur un vrai serveur Unraid, avec
   de vraies boîtes Hotmail et Free (connexion, corbeille, désinscription, signalement à
   Signal Spam, copier-coller depuis Firefox).

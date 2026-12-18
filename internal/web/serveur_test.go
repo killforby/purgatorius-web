@@ -624,6 +624,63 @@ func TestLimiteDesEssais(t *testing.T) {
 	}
 }
 
+// Une rafale d'essais envoyes en meme temps : pas plus d'essais examines que
+// s'ils etaient venus a la suite.
+func TestConnexionsSimultanees(t *testing.T) {
+	b := nouveauBanc(t)
+	// Les calculs d'empreinte sont retenus : les essais admis restent en
+	// cours d'examen pendant que les autres arrivent.
+	b.s.hachage <- struct{}{}
+	b.s.hachage <- struct{}{}
+	const rafale = 60
+	codes := make(chan *httptest.ResponseRecorder, rafale)
+	for i := 0; i < rafale; i++ {
+		go func() {
+			codes <- b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion(utilisateurTest, "faux"), entetes: dePage(), poste: "10.0.0.5"})
+		}()
+	}
+	for i := 0; i < rafale-essaisLibres; i++ {
+		select {
+		case w := <-codes:
+			if w.Code != http.StatusTooManyRequests || codeDe(t, w).Code != "attente" || w.Header().Get("Retry-After") != "2" {
+				t.Fatalf("essai en trop : %d %s", w.Code, w.Body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%d essais refuses seulement, attendu %d", i, rafale-essaisLibres)
+		}
+	}
+	select {
+	case w := <-codes:
+		t.Fatalf("un essai admis a deja sa reponse : %d", w.Code)
+	case <-time.After(50 * time.Millisecond):
+	}
+	<-b.s.hachage
+	<-b.s.hachage
+	for i := 0; i < essaisLibres; i++ {
+		select {
+		case w := <-codes:
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("essai admis : %d %s", w.Code, w.Body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("un essai admis n'a pas eu de reponse")
+		}
+	}
+	// La rafale a coute ses essais libres au poste : meme le bon mot de passe
+	// attend.
+	w := b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion(utilisateurTest, motDePasseTest), entetes: dePage(), poste: "10.0.0.5"})
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "30" {
+		t.Fatalf("apres la rafale : %d %s", w.Code, w.Body)
+	}
+	if b.s.sessions.nombre() != 0 {
+		t.Error("session ouverte pendant la rafale")
+	}
+	// Un autre poste n'est pas touche.
+	if w := b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion(utilisateurTest, motDePasseTest), entetes: dePage(), poste: "10.0.0.6"}); w.Code != http.StatusOK {
+		t.Errorf("autre poste : %d %s", w.Code, w.Body)
+	}
+}
+
 func TestLimiteDEnsemble(t *testing.T) {
 	b := nouveauBanc(t)
 	// Des essais venus de nombreux postes : chacun reste sous sa limite, mais
@@ -645,25 +702,216 @@ func TestLimiteDEnsemble(t *testing.T) {
 	}
 }
 
+// essai : un essai refuse de ce poste sur ce compte, s'il peut etre presente.
+func essai(g *garde, poste, compte string) bool {
+	if _, ok := g.entrer(poste); !ok {
+		return false
+	}
+	g.echec(poste, compte)
+	return true
+}
+
 func TestGardeBornee(t *testing.T) {
 	b := nouveauBanc(t)
 	g := nouvelleGarde(b.maintenant)
 	for i := 0; i < postesMax+50; i++ {
-		g.echec("poste-" + string(rune(0x4e00+i)))
+		g.entrer("poste-" + string(rune(0x4e00+i)))
+		g.echec("poste-"+string(rune(0x4e00+i)), "c")
 		b.avancer(time.Second)
 	}
 	if n := len(g.parPoste); n > postesMax {
 		t.Errorf("%d postes gardes, plafond %d", n, postesMax)
 	}
+	if n := len(g.ensemble); n != ensembleMax {
+		t.Errorf("%d echecs d'ensemble gardes, plafond %d", n, ensembleMax)
+	}
+	if g.ensembleEnCours != 0 {
+		t.Errorf("%d essais encore en cours", g.ensembleEnCours)
+	}
 	// Un poste revenu apres un long silence repart de zero.
 	g = nouvelleGarde(b.maintenant)
 	for i := 0; i < essaisLibres-1; i++ {
-		g.echec("p")
+		if !essai(g, "p", "c") {
+			t.Fatalf("essai %d refuse", i+1)
+		}
 	}
 	b.avancer(oubliApres + time.Minute)
-	g.echec("p")
+	if !essai(g, "p", "c") {
+		t.Fatal("essai refuse apres un long silence")
+	}
 	if d := g.attente("p"); d != 0 {
 		t.Errorf("attente apres un long silence : %v", d)
+	}
+	// Les comptes vises par un meme poste sont bornes : au-dela, les echecs
+	// vont a l'entree commune.
+	g = nouvelleGarde(b.maintenant)
+	for i := 0; i < comptesParPosteMax+20; i++ {
+		g.entrer("p")
+		g.echec("p", "compte-"+string(rune(0x4e00+i)))
+		b.avancer(attenteMax + time.Second)
+	}
+	if n := len(g.parPoste["p"].par); n > comptesParPosteMax+1 {
+		t.Errorf("%d comptes gardes pour un poste, plafond %d", n, comptesParPosteMax+1)
+	}
+	if g.parPoste["p"].par[""] != 20 || g.parPoste["p"].echecs != comptesParPosteMax+20 {
+		t.Errorf("entree commune : %d, echecs %d", g.parPoste["p"].par[""], g.parPoste["p"].echecs)
+	}
+}
+
+// Un essai en cours d'examen compte autant qu'un echec : des essais presentes
+// en meme temps ne passent pas plus nombreux que des essais a la suite.
+func TestGardeEssaisSimultanes(t *testing.T) {
+	b := nouveauBanc(t)
+	g := nouvelleGarde(b.maintenant)
+	admis := 0
+	for i := 0; i < 60; i++ {
+		d, ok := g.entrer("p")
+		if ok {
+			admis++
+		} else if d != attenteOccupe {
+			t.Fatalf("essai %d refuse avec %v, attendu %v", i+1, d, attenteOccupe)
+		}
+	}
+	if admis != essaisLibres {
+		t.Fatalf("%d essais admis en meme temps, attendu %d", admis, essaisLibres)
+	}
+	// A mesure que les essais admis echouent, aucun autre n'est admis.
+	for i := 0; i < essaisLibres; i++ {
+		g.echec("p", "c")
+		if _, ok := g.entrer("p"); ok {
+			t.Fatalf("essai admis apres %d echecs et %d essais en cours", i+1, essaisLibres-i-1)
+		}
+	}
+	if d := g.attente("p"); d != attenteBase {
+		t.Fatalf("attente apres la rafale : %v", d)
+	}
+	// Apres l'attente : un seul a la fois.
+	b.avancer(attenteBase)
+	if _, ok := g.entrer("p"); !ok {
+		t.Fatal("essai refuse apres l'attente")
+	}
+	if d, ok := g.entrer("p"); ok || d != attenteOccupe {
+		t.Fatalf("second essai simultane apres l'attente : %v %v", d, ok)
+	}
+	g.echec("p", "c")
+	if d := g.attente("p"); d != 2*attenteBase {
+		t.Errorf("attente doublee : %v", d)
+	}
+	// Un essai interrompu rend sa place sans rien retenir.
+	g = nouvelleGarde(b.maintenant)
+	for i := 0; i < essaisLibres; i++ {
+		g.entrer("q")
+	}
+	g.abandon("q")
+	if _, ok := g.entrer("q"); !ok {
+		t.Error("place non rendue par un essai interrompu")
+	}
+	for i := 0; i < essaisLibres; i++ {
+		g.abandon("q")
+	}
+	if len(g.parPoste) != 0 || g.ensembleEnCours != 0 {
+		t.Errorf("restes apres abandons : %d postes, %d en cours", len(g.parPoste), g.ensembleEnCours)
+	}
+	// Tous postes confondus aussi.
+	g = nouvelleGarde(b.maintenant)
+	admis = 0
+	for i := 0; i < 3*essaisLibresEnsemble; i++ {
+		if _, ok := g.entrer("poste-" + string(rune(0x4e00+i))); ok {
+			admis++
+		}
+	}
+	if admis != essaisLibresEnsemble {
+		t.Errorf("%d essais admis en meme temps tous postes confondus, attendu %d", admis, essaisLibresEnsemble)
+	}
+}
+
+// Une reussite n'efface que les echecs de son poste sur son propre compte.
+func TestGardeReussiteDUnAutreCompte(t *testing.T) {
+	b := nouveauBanc(t)
+	g := nouvelleGarde(b.maintenant)
+	reussir := func(poste, compte string) bool {
+		if _, ok := g.entrer(poste); !ok {
+			return false
+		}
+		g.succes(poste, compte)
+		return true
+	}
+	// Quatre echecs sur le compte A, puis une reussite sur le compte B, en
+	// boucle : les echecs sur A restent, et l'attente finit par tomber.
+	echecs := 0
+	for cycle := 0; cycle < 10; cycle++ {
+		for i := 0; i < essaisLibres-1; i++ {
+			if essai(g, "p", "A") {
+				echecs++
+			}
+		}
+		reussir("p", "B")
+	}
+	if echecs != essaisLibres {
+		t.Fatalf("%d essais examines sur le compte A malgre les reussites sur B, attendu %d", echecs, essaisLibres)
+	}
+	if d := g.attente("p"); d == 0 {
+		t.Fatal("pas d'attente apres les echecs sur A")
+	}
+	// Ses propres fautes de frappe, elles, sont effacees par sa reussite.
+	g = nouvelleGarde(b.maintenant)
+	for i := 0; i < essaisLibres-1; i++ {
+		essai(g, "p", "A")
+	}
+	if !reussir("p", "A") {
+		t.Fatal("reussite refusee")
+	}
+	if len(g.parPoste) != 0 || len(g.ensemble) != 0 {
+		t.Errorf("restes apres la reussite : %d postes, %d echecs d'ensemble", len(g.parPoste), len(g.ensemble))
+	}
+	// Une reussite apres une attente efface l'attente et ses echecs.
+	for i := 0; i < essaisLibres; i++ {
+		essai(g, "p", "A")
+	}
+	b.avancer(attenteBase)
+	if !reussir("p", "A") || g.attente("p") != 0 || len(g.parPoste) != 0 {
+		t.Errorf("apres attente puis reussite : attente %v, %d postes", g.attente("p"), len(g.parPoste))
+	}
+	// Limite d'ensemble : la reussite d'un poste n'efface pas les echecs des
+	// autres, et ne leve pas l'attente qu'ils ont ouverte.
+	g = nouvelleGarde(b.maintenant)
+	for i := 0; i < essaisLibresEnsemble-1; i++ {
+		essai(g, "poste-"+string(rune(0x4e00+i)), "A")
+	}
+	if !reussir("invite", "B") {
+		t.Fatal("reussite refusee sous la limite d'ensemble")
+	}
+	if len(g.ensemble) != essaisLibresEnsemble-1 {
+		t.Fatalf("echecs d'ensemble apres la reussite d'un autre : %d", len(g.ensemble))
+	}
+	// Meme apres une faute de frappe sur son propre compte : sa reussite
+	// n'efface que celle-la.
+	essai(g, "invite", "B")
+	if len(g.ensemble) != essaisLibresEnsemble || g.attente("invite") != attenteBase {
+		t.Fatalf("vingtieme echec : %d echecs d'ensemble, attente %v", len(g.ensemble), g.attente("invite"))
+	}
+	b.avancer(attenteBase)
+	if !reussir("invite", "B") || len(g.ensemble) != essaisLibresEnsemble-1 {
+		t.Fatalf("apres la reussite de l'invite sur son compte : %d echecs d'ensemble", len(g.ensemble))
+	}
+	// Une reussite deja en cours d'examen quand l'attente d'ensemble s'ouvre
+	// ne la leve pas.
+	if _, ok := g.entrer("invite"); !ok {
+		t.Fatal("essai de l'invite refuse")
+	}
+	g.entrer("dernier")
+	g.echec("dernier", "A")
+	if d := g.attente("ailleurs"); d != attenteBase {
+		t.Fatalf("attente d'ensemble : %v", d)
+	}
+	g.succes("invite", "B")
+	if d := g.attente("ailleurs"); d != attenteBase {
+		t.Fatalf("attente d'ensemble levee par la reussite d'un autre : %v", d)
+	}
+	// Les echecs d'ensemble s'oublient avec le temps, pas avec les reussites.
+	b.avancer(oubliApres + time.Minute)
+	if d := g.attente("invite"); d != 0 || len(g.ensemble) != 0 {
+		t.Errorf("apres %v : attente %v, %d echecs d'ensemble", oubliApres, d, len(g.ensemble))
 	}
 }
 

@@ -467,6 +467,107 @@ func TestChangerSonMotDePasse(t *testing.T) {
 	}
 }
 
+// Une personne ne regagne pas d'essais sur le compte d'une autre en se
+// connectant au sien entre deux series.
+func TestReussiteSurSonCompteSeulement(t *testing.T) {
+	b := nouveauBanc(t)
+	admin := b.connecter()
+	b.installer(admin, "invite")
+	essayer := func(identifiant, motDePasse string) *httptest.ResponseRecorder {
+		return b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion(identifiant, motDePasse), entetes: dePage(), poste: "10.0.0.7"})
+	}
+	examines, refuses := 0, 0
+	for cycle := 0; cycle < 10; cycle++ {
+		for i := 0; i < essaisLibres-1; i++ {
+			switch w := essayer(utilisateurTest, "faux"); w.Code {
+			case http.StatusUnauthorized:
+				examines++
+			case http.StatusTooManyRequests:
+				refuses++
+			default:
+				t.Fatalf("essai sur l'administrateur : %d %s", w.Code, w.Body)
+			}
+		}
+		if w := essayer("invite", choisiTest); w.Code != http.StatusOK && w.Code != http.StatusTooManyRequests {
+			t.Fatalf("connexion de l'invite : %d %s", w.Code, w.Body)
+		}
+	}
+	if examines != essaisLibres || refuses != 10*(essaisLibres-1)-essaisLibres {
+		t.Fatalf("%d essais examines sur l'administrateur (%d refuses), attendu %d", examines, refuses, essaisLibres)
+	}
+	// L'attente continue de doubler : la reussite de l'invite n'y change rien.
+	b.avancer(attenteBase)
+	if w := essayer("invite", choisiTest); w.Code != http.StatusOK {
+		t.Fatalf("invite apres l'attente : %d %s", w.Code, w.Body)
+	}
+	if w := essayer(utilisateurTest, "faux"); w.Code != http.StatusUnauthorized || codeDe(t, w).Secondes != 60 {
+		t.Fatalf("essai suivant sur l'administrateur : %d %s", w.Code, w.Body)
+	}
+	// L'administrateur, depuis son poste, n'est pas gene.
+	if w := b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion(utilisateurTest, motDePasseTest), entetes: dePage()}); w.Code != http.StatusOK {
+		t.Errorf("administrateur depuis son poste : %d %s", w.Code, w.Body)
+	}
+	// Les fautes de frappe d'une personne sur son propre compte, elles, sont
+	// effacees par sa reussite.
+	for cycle := 0; cycle < 4; cycle++ {
+		for i := 0; i < essaisLibres-1; i++ {
+			if w := b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion("invite", "faux"), entetes: dePage(), poste: "10.0.0.8"}); w.Code != http.StatusUnauthorized {
+				t.Fatalf("faute de frappe %d du cycle %d : %d %s", i+1, cycle+1, w.Code, w.Body)
+			}
+		}
+		if w := b.faire(demande{methode: "POST", chemin: "/api/connexion", corps: corpsConnexion("invite", choisiTest), entetes: dePage(), poste: "10.0.0.8"}); w.Code != http.StatusOK {
+			t.Fatalf("reussite du cycle %d : %d %s", cycle+1, w.Code, w.Body)
+		}
+	}
+}
+
+// Le mot de passe actuel, redemande pour en changer, ne s'essaie pas plus vite
+// par des demandes simultanees que par des demandes a la suite.
+func TestChangementsSimultanes(t *testing.T) {
+	b := nouveauBanc(t)
+	admin := b.connecter()
+	_, marie := b.installer(admin, "marie")
+	b.s.hachage <- struct{}{}
+	b.s.hachage <- struct{}{}
+	const rafale = 30
+	reponses := make(chan *httptest.ResponseRecorder, rafale)
+	for i := 0; i < rafale; i++ {
+		go func() {
+			reponses <- b.faire(demande{methode: "POST", chemin: "/api/motdepasse", corps: enJSON(map[string]string{"actuel": "pas-le-bon", "nouveau": "Encore un autre 42"}), entetes: dePage(), cookie: marie, poste: "10.0.0.9"})
+		}()
+	}
+	for i := 0; i < rafale-essaisLibres; i++ {
+		select {
+		case w := <-reponses:
+			if w.Code != http.StatusTooManyRequests || codeDe(t, w).Code != "attente" {
+				t.Fatalf("demande en trop : %d %s", w.Code, w.Body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%d demandes refusees seulement, attendu %d", i, rafale-essaisLibres)
+		}
+	}
+	<-b.s.hachage
+	<-b.s.hachage
+	for i := 0; i < essaisLibres; i++ {
+		select {
+		case w := <-reponses:
+			if w.Code != http.StatusForbidden || codeDe(t, w).Code != "refus" {
+				t.Fatalf("demande admise : %d %s", w.Code, w.Body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("une demande admise n'a pas eu de reponse")
+		}
+	}
+	// Le poste attend, meme avec le bon mot de passe actuel ; rien n'a change.
+	w := b.faire(demande{methode: "POST", chemin: "/api/motdepasse", corps: enJSON(map[string]string{"actuel": choisiTest, "nouveau": "Encore un autre 42"}), entetes: dePage(), cookie: marie, poste: "10.0.0.9"})
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "30" {
+		t.Fatalf("apres la rafale : %d %s", w.Code, w.Body)
+	}
+	if _, cookie := b.entrer("marie", choisiTest, ""); cookie == "" {
+		t.Error("mot de passe change pendant la rafale")
+	}
+}
+
 func TestMotDePasseProvisoireRedonne(t *testing.T) {
 	b := nouveauBanc(t)
 	admin := b.connecter()
@@ -993,8 +1094,86 @@ func TestSceller(t *testing.T) {
 		t.Error("elements confondus")
 	}
 	mac := hmac.New(sha256.New, ss.cle)
-	mac.Write([]byte(utilisateurTest + "\x00" + motDePasseTest))
-	if ss.sceller(utilisateurTest, motDePasseTest) != hex.EncodeToString(mac.Sum(nil)) || b.s.adminSceau != hex.EncodeToString(mac.Sum(nil)) {
-		t.Error("le sceau de l'administrateur a change de forme")
+	mac.Write([]byte("ab\x00c"))
+	if ss.sceller("ab", "c") != hex.EncodeToString(mac.Sum(nil)) {
+		t.Error("le sceau a change de forme")
+	}
+}
+
+// Le sceau de l'administrateur porte sur l'empreinte de son mot de passe : le
+// fichier des sessions ne permet pas d'essayer des mots de passe plus vite
+// que l'empreinte elle-meme.
+func TestSceauDeLAdministrateur(t *testing.T) {
+	b := nouveauBanc(t)
+	ss := b.s.sessions
+	rapide := ss.sceller(utilisateurTest, motDePasseTest)
+	lent := ss.sceller("a", utilisateurTest, hex.EncodeToString(hacher(motDePasseTest, ss.selAdmin(), iterationsMotDePasse)))
+	if b.s.adminSceau != lent || b.s.adminSceau == rapide {
+		t.Fatal("le sceau de l'administrateur ne porte pas sur l'empreinte de son mot de passe")
+	}
+	if len(ss.selAdmin()) != tailleSel || string(ss.selAdmin()) != string(ss.selAdmin()) {
+		t.Fatal("sel de l'administrateur instable")
+	}
+	jeton := b.connecter()
+	fichier := filepath.Join(b.dossier, fichierSessions)
+	brut, _ := os.ReadFile(fichier)
+	if strings.Contains(string(brut), rapide) || !strings.Contains(string(brut), lent) {
+		t.Fatal("le fichier des sessions garde un sceau calcule sur le mot de passe lui-meme")
+	}
+	// Une autre installation (autre cle) : autre sel, autre sceau.
+	autre := nouveauBanc(t)
+	if string(autre.s.sessions.selAdmin()) == string(ss.selAdmin()) || autre.s.adminSceau == b.s.adminSceau {
+		t.Error("sel ou sceau communs a deux installations")
+	}
+	// Fichier de la version 1.0.0 : les sessions de l'administrateur y
+	// portent l'ancien sceau. Elles sont gardees, et l'ancien sceau disparait
+	// du fichier des le demarrage.
+	var c contenuSessions
+	if err := json.Unmarshal(brut, &c); err != nil || len(c.Sessions) != 1 {
+		t.Fatalf("fichier des sessions : %v %s", err, brut)
+	}
+	c.Sessions[0].Sceau = rapide
+	brut, _ = json.Marshal(c)
+	if err := os.WriteFile(fichier, brut, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Nouveau(b.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Fermer()
+	brut, _ = os.ReadFile(fichier)
+	if strings.Contains(string(brut), rapide) || !strings.Contains(string(brut), lent) {
+		t.Fatalf("ancien sceau encore dans le fichier apres le demarrage : %s", brut)
+	}
+	b2 := &banc{t: t, s: s2, moteur: b.moteur, moteurs: b.moteurs, dossier: b.dossier}
+	if w := b2.appeler(jeton, "Qui", "[]"); w.Code != http.StatusOK {
+		t.Errorf("session de la version 1.0.0 perdue : %d %s", w.Code, w.Body)
+	}
+	// L'ancien sceau d'un autre mot de passe ne vaut rien.
+	c.Sessions[0].Sceau = ss.sceller(utilisateurTest, motDePasseTest+"?")
+	brut, _ = json.Marshal(c)
+	_ = os.WriteFile(fichier, brut, 0o600)
+	s3, err := Nouveau(b.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s3.Fermer()
+	b3 := &banc{t: t, s: s3, moteur: b.moteur, moteurs: b.moteurs, dossier: b.dossier}
+	if w := b3.appeler(jeton, "Qui", "[]"); w.Code != http.StatusUnauthorized || s3.sessions.nombre() != 0 {
+		t.Errorf("session a l'ancien sceau d'un autre mot de passe : %d", w.Code)
+	}
+	// Le sceau de l'administrateur ne vaut pas pour une autre personne.
+	admin := b.connecter()
+	marie, _ := b.installer(admin, "marie")
+	b.s.sessions.mu.Lock()
+	for _, x := range b.s.sessions.parHache {
+		if x.Qui == IDAdmin {
+			x.Qui = marie.ID
+		}
+	}
+	b.s.sessions.mu.Unlock()
+	if w := b.appeler(admin, "Qui", "[]"); w.Code != http.StatusUnauthorized {
+		t.Errorf("session de l'administrateur acceptee pour marie : %d %s", w.Code, w.Body)
 	}
 }
