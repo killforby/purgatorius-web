@@ -2,7 +2,9 @@ name: Image web
 
 # Construit l'image Docker de la version web (Dockerfile.web), l'essaie, puis
 # la publie sur le registre de GitHub : ghcr.io/<proprietaire>/purgatorius-web,
-# sous le numero de version et sous « latest ».
+# sous le numero de version et sous « latest ». Cree enfin la page « Releases »
+# de la version, avec ses notes reprises du journal des versions
+# (CHANGELOG.md) : une version sans entree dans le journal n'est pas publiee.
 #
 # Declenche a la main (onglet Actions, « Image web », « Run workflow », avec le
 # numero de version) ou par une etiquette web-v* (ex : web-v1.0.0). Les
@@ -11,7 +13,9 @@ name: Image web
 # Securite, comme release.yml : le job de construction execute du code tiers
 # (dependances npm, outils Go) et n'a que la lecture du depot ; il passe l'image
 # par artefact. Seul le job de publication, qui ne fait que charger cette image
-# et l'envoyer, a le droit d'ecrire des paquets.
+# et l'envoyer, a le droit d'ecrire des paquets. Seul le dernier job, qui ne
+# fait que lire le journal des versions et appeler gh, a le droit d'ecrire dans
+# le depot (une etiquette et sa page « Releases »).
 #
 # La premiere publication cree le paquet « purgatorius-web » du compte. C'est
 # au proprietaire de le rendre public (page du paquet, « Package settings »)
@@ -56,6 +60,13 @@ jobs:
             exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # Pas de version sans notes : le journal des versions doit avoir son
+      # entree, que le dernier job reprend pour la page « Releases ».
+      - name: Notes de version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sh scripts/notes-version.sh "$VERSION" > /dev/null
 
       # VERIFIER=1 : les tests du serveur et du moteur sont joues pendant la
       # construction ; un echec arrete tout avant la publication.
@@ -143,3 +154,42 @@ jobs:
           docker push "$image:latest"
           docker logout ghcr.io
           echo "Image publiee : $image:$VERSION (et :latest)" >> "$GITHUB_STEP_SUMMARY"
+
+  # Page « Releases » de la version publiee : l'etiquette web-v<version>, posee
+  # sur le commit qui a donne l'image, et les notes du journal des versions.
+  # Seul job a ecrire dans le depot ; il n'execute que le script du depot qui
+  # lit le journal, puis gh. L'etiquette est posee avec le jeton du flux : elle
+  # ne declenche aucun autre flux (ni celui-ci, ni release.yml). Un echec ici
+  # ne retire rien : l'image est deja publiee.
+  annoncer:
+    name: page Releases
+    needs: [construire, publier]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publier les notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.construire.outputs.version }}
+        run: |
+          etiquette="web-v$VERSION"
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/purgatorius-web"
+          accent="$(printf '\140')"
+          sh scripts/notes-version.sh "$VERSION" > notes.md
+          printf '\n---\n\nImage Docker : %s%s:%s%s\n' "$accent" "$image" "$VERSION" "$accent" >> notes.md
+          if gh release view "$etiquette" > /dev/null 2>&1; then
+            # Version republiee : la page existe deja, ses notes sont mises a
+            # jour (l'etiquette reste ou elle etait).
+            gh release edit "$etiquette" --title "Purgatorius Web $VERSION" --notes-file notes.md
+          else
+            gh release create "$etiquette" --target "$GITHUB_SHA" --title "Purgatorius Web $VERSION" --notes-file notes.md --latest
+          fi
+          echo "Page Releases : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$etiquette" >> "$GITHUB_STEP_SUMMARY"

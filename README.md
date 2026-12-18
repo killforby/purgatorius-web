@@ -194,6 +194,9 @@ dans [FORK.md](FORK.md).
 - [UNRAID.md](UNRAID.md) : installation et utilisation sur Unraid (anglais).
 - [FORK.md](FORK.md) : le détail de chaque fonction et de la version web.
 - [PRIVACY.md](PRIVACY.md) : confidentialité et conditions d'utilisation.
+- [CHANGELOG.md](CHANGELOG.md) : ce qui change d'une version à l'autre. Chaque version
+  publiée a aussi sa page dans les
+  [Releases](https://github.com/killforby/purgatorius-web/releases).
 - Une question, un problème : les
   [issues de ce dépôt](https://github.com/killforby/purgatorius-web/issues). Merci de ne
   pas les adresser au projet d'origine.

@@ -870,6 +870,16 @@ Ce que le dépôt contient pour être publié :
   session), puis la publie sur `ghcr.io/<propriétaire>/purgatorius-web`, sous le numéro
   de version et sous `latest`. Il se lance à la main (onglet Actions, « Image web »,
   « Run workflow », numéro de version) ou par une étiquette `web-v1.0.0` ;
+- `CHANGELOG.md` : le journal des versions. Le flux refuse de publier une version qui
+  n'y a pas son entrée (titre `## 1.2.3 (date)`), puis, l'image publiée, crée la page
+  « Releases » de la version avec le texte de cette entrée et l'étiquette
+  `web-v<version>` posée sur le commit qui a donné l'image
+  (`scripts/notes-version.sh` lit l'entrée). Cette étiquette, posée par le flux
+  lui-même, ne relance aucun flux. Republier un numéro déjà publié met à jour le texte
+  de sa page, pas son étiquette : mieux vaut un nouveau numéro à chaque publication.
+  Ne pas créer de « Release » à la main : une étiquette `web-v...` posée par une
+  personne relance la publication de l'image, et une étiquette `v...` lance celle de
+  l'application de bureau (`release.yml`, repris du projet d'origine) ;
 - `UNRAID.md` : le mode d'emploi en anglais, pour qui installe depuis Unraid ;
 - `PRIVACY.md` : confidentialité et conditions d'utilisation, en anglais et en français.
   Ses deux adresses se donnent à l'application enregistrée chez Microsoft
@@ -1028,6 +1038,10 @@ Go ni l'image de base.
   site des Community Applications. L'image n'a jamais été construite ici (pas de
   Docker) : chaque changement du `Dockerfile.web` est essayé pour la première fois par
   le flux GitHub, qui s'arrête avant de publier si la construction ou l'essai échouent.
+  La création de la page « Releases » n'est vérifiée ici qu'avec un faux `gh` (première
+  publication, version republiée, version sans entrée, refus de GitHub) et par la
+  lecture du journal sous plusieurs `awk` ; si elle échoue sur GitHub, l'image est déjà
+  publiée et seule la page manque.
 - Une seule personne (étape 1) : construite et utilisée sur un vrai serveur Unraid, avec
   de vraies boîtes Hotmail et Free (connexion, corbeille, désinscription, signalement à
   Signal Spam, copier-coller depuis Firefox).
