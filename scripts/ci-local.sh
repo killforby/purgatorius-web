@@ -3,7 +3,7 @@
 # Rejoue la CI en local avec act (https://github.com/nektos/act).
 #
 # Limite structurelle : act ne sait executer que les runners Linux (il utilise
-# des conteneurs Docker). Les jobs macOS et Windows de la matrice ne sont PAS
+# des conteneurs Docker). Les jobs Windows de la matrice ne sont PAS
 # rejouables localement ; ils ne tournent qu'en CI GitHub. Ce script ne lance
 # donc que la branche Linux de la matrice.
 #
