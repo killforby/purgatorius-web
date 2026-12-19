@@ -1017,11 +1017,6 @@ Ce que le dépôt contient pour être publié :
   Ne pas créer de « Release » à la main : une étiquette `web-v...` posée par une
   personne relance la publication de l'image, et une étiquette `v...` lance celle de
   l'application de bureau (`release.yml`, repris du projet d'origine) ;
-- `.github/workflows/ci.yml`, repris du projet d'origine : à chaque envoi sur `main`,
-  les tests et la compilation de l'application de bureau, pour Linux et Windows. La
-  compilation pour macOS du projet d'origine en a été retirée : ce fork ne distribue
-  pas l'application de bureau, et cette tâche restait en attente d'une machine macOS
-  sans jamais démarrer. Ce flux ne touche pas à l'image Docker ;
 - `UNRAID.md` : le mode d'emploi en anglais, pour qui installe depuis Unraid ;
 - `PRIVACY.md` : confidentialité et conditions d'utilisation, en anglais et en français.
   Ses deux adresses se donnent à l'application enregistrée chez Microsoft

@@ -34,10 +34,11 @@ jobs:
           - name: linux-arm64
             runner: ubuntu-22.04-arm
             tags: -tags webkit2_41
-          # Pas de macOS dans ce fork : il ne distribue pas l'application de
-          # bureau, et le job du projet d'origine restait en attente d'une
-          # machine macOS sans jamais demarrer. release.yml, lui, n'est pas
-          # modifie.
+          # macOS : universel (Intel + Apple Silicon) et livre en .dmg, comme
+          # la release, pour tester a chaque push ce qui sera distribue.
+          - name: macos
+            runner: macos-latest
+            platform: -platform darwin/universal
           - name: windows-amd64
             runner: windows-latest
           # Windows ARM : compilation croisee depuis le runner x64 (le build
@@ -124,5 +125,20 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: purgatorius-${{ matrix.name }}.exe
+          archive: false
+          if-no-files-found: error
+
+      # Image disque (scripts/dmg.sh) publiee telle quelle (archive: false) : le
+      # telechargement est directement le .dmg, et un .app zippe perdrait le
+      # bit executable de son binaire.
+      - name: Image disque (macOS)
+        if: matrix.name == 'macos'
+        run: scripts/dmg.sh Purgatorius-macos.dmg
+
+      - name: Publier l'image disque (macOS)
+        if: matrix.name == 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Purgatorius-macos.dmg
           archive: false
           if-no-files-found: error

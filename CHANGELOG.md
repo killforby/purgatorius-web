@@ -36,9 +36,7 @@ son mot de passe d'application.
   mails d'un expéditeur bloqué partent au spam après chaque synchronisation, comme pour
   Outlook, et l'écran Newsletters a son onglet « Bloqués ».
 - **Publication.** Versions d'essai : un numéro comme `1.0.3-essai.1` est publié sous
-  ce seul numéro, sans toucher à `latest` ni créer de page « Releases ». La
-  vérification automatique du dépôt ne compile plus l'application de bureau pour
-  macOS, que ce fork ne distribue pas.
+  ce seul numéro, sans toucher à `latest` ni créer de page « Releases ».
 
 ## 1.0.1 (18 décembre 2026)
 
