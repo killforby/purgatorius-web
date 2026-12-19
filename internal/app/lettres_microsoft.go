@@ -41,7 +41,7 @@ type EtatLettres struct {
 // qu'on sait d'eux, sans contacter le serveur.
 func (a *App) LettresOutlook(id string) (EtatLettres, error) {
 	e := EtatLettres{Lignes: []cache.Lettre{}, Lot: expediteursMax}
-	compte, err := compteOutlook(id)
+	compte, err := compteALettres(id)
 	if err != nil {
 		return e, err
 	}

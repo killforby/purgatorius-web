@@ -475,7 +475,7 @@ func TestDesinscriptionLimite(t *testing.T) {
 
 // Un compte Gmail n'a ni deplacement au courrier indesirable ni
 // desinscription.
-func TestActionsRefuseGmail(t *testing.T) {
+func TestActionsGmailBoiteVide(t *testing.T) {
 	a := NewApp()
 	b := &imaptest.Boite{UIDValidity: 1}
 	a.connecterIMAP = func(ctx context.Context) (*imap.Client, error) { return b.Connecter(t), nil }
@@ -489,8 +489,10 @@ func TestActionsRefuseGmail(t *testing.T) {
 	if r := a.MettreEnIndesirablesOutlook(cv.ID, []uint32{1}, 1); r.Code != synchro.ErreurAutre || r.Deplaces != 0 {
 		t.Fatalf("courrier indesirable d'un compte Gmail : %+v", r)
 	}
-	if p := a.PreparerDesinscriptionOutlook(cv.ID, []uint32{1}); p.OK || p.Code != synchro.ErreurAutre {
-		t.Fatalf("desinscription d'un compte Gmail : %+v", p)
+	// La desinscription ne fait que lire : elle est ouverte a Gmail. Boite
+	// vide ici : rien a lire, donc rien a demander.
+	if p := a.PreparerDesinscriptionOutlook(cv.ID, []uint32{1}); !p.OK || len(p.Lignes) != 0 {
+		t.Fatalf("desinscription d'un compte Gmail vide : %+v", p)
 	}
 	if res := a.SeDesinscrireOutlook(cv.ID, []string{"x@y.example"}); len(res) != 1 || res[0].Code != "inconnu" || envoyees != 0 {
 		t.Fatalf("demande pour un compte Gmail : %+v", res)

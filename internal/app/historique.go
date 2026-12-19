@@ -52,10 +52,17 @@ func (a *App) noter(e historique.Entree) {
 	if e.Date == 0 {
 		e.Date = time.Now().Unix()
 	}
-	if e.Nom == "" {
+	if _, vue := comptes.ParentRebut(e.Compte); vue || e.Nom == "" {
 		if r, err := comptes.Lire(); err == nil {
-			if c, ok := r.Compte(e.Compte); ok {
-				e.Nom = c.Nom
+			if c, ok := r.Vue(e.Compte); ok {
+				// Ce qui est fait dans le spam ou la corbeille d'un compte
+				// Gmail (sa vue, gmail_rebut.go) est note au compte lui-meme.
+				if c.Rebut {
+					e.Compte = c.Parent
+				}
+				if e.Nom == "" {
+					e.Nom = c.Nom
+				}
 			}
 		}
 	}

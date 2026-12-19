@@ -75,6 +75,8 @@ export function LancerSynchro(arg1:string):Promise<void>;
 
 export function LettresOutlook(arg1:string):Promise<app.EtatLettres>;
 
+export function LibellesGmail(arg1:string,arg2:string,arg3:string,arg4:cache.Mots):Promise<Array<cache.LigneLibelle>>;
+
 export function LignesListe(arg1:string,arg2:Array<number>):Promise<Array<cache.LigneMessage>>;
 
 export function MettreALaCorbeille(arg1:string,arg2:number):Promise<app.ResultatCorbeille>;
@@ -103,6 +105,8 @@ export function PrereglagesIMAP():Promise<Array<generique.Prereglage>>;
 
 export function PurgatoireMisDeCote(arg1:string):Promise<string>;
 
+export function RebutGmail(arg1:string):Promise<app.EtatRebut>;
+
 export function RechercherTexteOutlook(arg1:string,arg2:string):Promise<app.ResultatRechercheTexte>;
 
 export function ResumeCompte(arg1:string):Promise<cache.Resume>;
@@ -129,7 +133,7 @@ export function TesterConnexionMicrosoft(arg1:string):Promise<app.ResultatTestMS
 
 export function TesterSignalSpam():Promise<app.ResultatSignalSpam>;
 
-export function TotauxRecherche(arg1:string,arg2:string,arg3:string,arg4:string):Promise<app.TotauxRecherche>;
+export function TotauxRecherche(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<app.TotauxRecherche>;
 
 export function VerifierCompteIMAP(arg1:string):Promise<app.ResultatTestIMAP>;
 

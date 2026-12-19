@@ -22,8 +22,8 @@
   <Category>Productivity: Tools:Utilities</Category>
   <ExtraSearchTerms>mail email imap gmail outlook hotmail cleanup storage treemap newsletter spam</ExtraSearchTerms>
   <Requires>A password of at least 8 characters for the administrator: the container refuses to start without it. Meant for a local network or a VPN.</Requires>
-  <Changes>1.0.1: security update (sign-in attempt limiter reworked, security fixes of the Go standard library, stronger session file). 1.0.0: first public version.</Changes>
-  <Date>2026-12-18</Date>
+  <Changes>1.0.2: Gmail gets what the fork had added for Outlook (message preview, search in message text, unsubscribe and Newsletters screen, Signal Spam reports, list of labels, move to spam, blocked senders, spam and trash shown apart and emptied on request). 1.0.1: security update (sign-in attempt limiter reworked, security fixes of the Go standard library, stronger session file). 1.0.0: first public version.</Changes>
+  <Date>2026-12-19</Date>
   <License>AGPL-3.0-or-later</License>
 
   <Config Name="Web interface (HTTPS)" Target="8443" Default="8443" Mode="tcp" Description="Port of the web interface. HTTPS only, with a self-signed certificate kept in the appdata folder: the browser shows a warning the first time." Type="Port" Display="always" Required="true" Mask="false"/>

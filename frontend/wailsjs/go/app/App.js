@@ -142,6 +142,10 @@ export function LettresOutlook(arg1) {
   return window['go']['app']['App']['LettresOutlook'](arg1);
 }
 
+export function LibellesGmail(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['LibellesGmail'](arg1, arg2, arg3, arg4);
+}
+
 export function LignesListe(arg1, arg2) {
   return window['go']['app']['App']['LignesListe'](arg1, arg2);
 }
@@ -198,6 +202,10 @@ export function PurgatoireMisDeCote(arg1) {
   return window['go']['app']['App']['PurgatoireMisDeCote'](arg1);
 }
 
+export function RebutGmail(arg1) {
+  return window['go']['app']['App']['RebutGmail'](arg1);
+}
+
 export function RechercherTexteOutlook(arg1, arg2) {
   return window['go']['app']['App']['RechercherTexteOutlook'](arg1, arg2);
 }
@@ -250,8 +258,8 @@ export function TesterSignalSpam() {
   return window['go']['app']['App']['TesterSignalSpam']();
 }
 
-export function TotauxRecherche(arg1, arg2, arg3, arg4) {
-  return window['go']['app']['App']['TotauxRecherche'](arg1, arg2, arg3, arg4);
+export function TotauxRecherche(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['app']['App']['TotauxRecherche'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function VerifierCompteIMAP(arg1) {

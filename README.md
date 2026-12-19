@@ -85,9 +85,14 @@ Ce qui est disponible dépend de la messagerie :
 | | Gmail | Outlook, Hotmail, Live | Autres messageries IMAP |
 |---|---|---|---|
 | Carte, recherche rapide, Purgatoire, corbeille | oui | oui | oui ; la corbeille quand le serveur désigne la sienne |
-| Liste des dossiers, aperçu, recherche dans le texte | non | oui | oui |
-| Indésirables, vidages, désinscription, Newsletters, expéditeurs bloqués | non | oui | quand le serveur désigne sa corbeille (Free par exemple) |
-| Signalement à Signal Spam | non | oui | oui |
+| Aperçu d'un message, recherche dans le texte | oui | oui | oui |
+| Liste des dossiers (des libellés pour Gmail) | oui | oui | oui |
+| Spam et corbeille dans la carte | oui, à part | oui | oui |
+| Désinscription, Newsletters | oui | oui | quand le serveur désigne sa corbeille (Free par exemple) |
+| Indésirables, vidages, expéditeurs bloqués | oui | oui | quand le serveur désigne sa corbeille |
+| Signalement à Signal Spam | oui | oui | oui |
+
+Pour Gmail, tout ce qui dépasse la première ligne date de la version 1.0.2.
 
 Purgatorius Web ne télécharge que les en-têtes des messages (expéditeur, objet, date,
 taille, dossier). Le texte d'un mail n'est lu que pour un aperçu ou une recherche dans
@@ -180,8 +185,10 @@ docker build -f Dockerfile.web -t purgatorius-web .
 Utilisé sur de vraies boîtes Hotmail et Free, sur un serveur Unraid, depuis un
 ordinateur et un téléphone Android. À savoir :
 
-- Gmail garde les fonctions du projet d'origine (carte, Purgatoire, corbeille) ; les
-  indésirables, la désinscription et le signalement n'y sont pas encore.
+- Gmail a depuis la version 1.0.2 ce que le fork avait ajouté pour Outlook : aperçu,
+  recherche dans le texte, désinscription, écran Newsletters, signalement, liste des
+  libellés, mise en spam, expéditeurs bloqués. Son spam et sa corbeille ont leur carte à
+  part de « Tous les messages », et peuvent être vidés.
 - Orange n'a pas encore été vérifié sur une vraie boîte, et les actions qui modifient
   la boîte n'y sont pas ouvertes.
 - Non essayé : Firefox pour Android, Safari sur iPhone.

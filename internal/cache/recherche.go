@@ -31,9 +31,28 @@ type Mots struct {
 	// des mails, si l'App en detient une pour ces mots (elle seule attache la
 	// selection, jamais le front).
 	Texte bool `json:"texte"`
+	// Libelle : ne garder que les messages qui portent ce libelle de Gmail,
+	// tel qu'il est range (libelle de l'utilisateur, ou libelle du systeme
+	// comme \Inbox) ; LibelleSans : ceux qui ne sont ranges nulle part. Vide :
+	// pas de filtre. Un filtre a part de la recherche : il ne compte pas
+	// dans Actif.
+	Libelle string `json:"libelle"`
 
 	selection int64
 }
+
+// LibelleSans : valeur du filtre par libelle pour les messages sans libelle
+// de l'utilisateur et hors de la boite de reception, des messages envoyes et
+// des brouillons (les messages archives de Gmail). Ce n'est pas un libelle de
+// Gmail : aucun des siens ne porte ce nom.
+const LibelleSans = `\Sans`
+
+// libelleRange : condition SQL (alias lf, table libelles) d'un libelle qui
+// range un message quelque part : libelle de l'utilisateur (ceux du systeme
+// commencent par une barre oblique inverse), boite de reception, messages
+// envoyes, brouillons. « Suivi » et « Important » marquent un message sans
+// le ranger.
+const libelleRange = `(substr(lf.libelle, 1, 1) <> '\' OR lf.libelle IN ('\Inbox', '\Sent', '\Draft'))`
 
 // Joindre attache a la requete une selection de messages (cle rendue par
 // EnregistrerSelection) : ils passent le filtre meme sans contenir les mots.
@@ -144,22 +163,36 @@ func CleRecherche(recherche string) string {
 // Actif : le filtre retient quelque chose.
 func (m Mots) Actif() bool { return CleRecherche(m.Recherche) != "" }
 
-// filtrer ajoute le filtre a une clause WHERE deja commencee (alias m).
+// filtrer ajoute le filtre a une clause WHERE deja commencee (alias m) : les
+// mots de la recherche, puis le libelle.
 func (m Mots) filtrer(ou string, params []any) (string, []any) {
-	cle := CleRecherche(m.Recherche)
-	if cle == "" {
-		return ou, params
+	// Jamais dans le tableau de l'appelant : il peut resservir.
+	params = params[:len(params):len(params)]
+	ajouter := func(cond string) {
+		if ou == "" {
+			ou = " WHERE " + cond
+			return
+		}
+		ou += " AND " + cond
 	}
-	cond := fonctionMots + "(m.objet, m.nom_expediteur, m.expediteur, m.destinataire, ?)"
-	params = append(params[:len(params):len(params)], cle)
-	if m.selection != 0 {
-		cond = "(" + cond + " OR " + fonctionChoix + "(m.uid, ?))"
-		params = append(params, m.selection)
+	if cle := CleRecherche(m.Recherche); cle != "" {
+		cond := fonctionMots + "(m.objet, m.nom_expediteur, m.expediteur, m.destinataire, ?)"
+		params = append(params, cle)
+		if m.selection != 0 {
+			cond = "(" + cond + " OR " + fonctionChoix + "(m.uid, ?))"
+			params = append(params, m.selection)
+		}
+		ajouter(cond)
 	}
-	if ou == "" {
-		return " WHERE " + cond, params
+	switch m.Libelle {
+	case "":
+	case LibelleSans:
+		ajouter("NOT EXISTS (SELECT 1 FROM libelles lf WHERE lf.uid = m.uid AND " + libelleRange + ")")
+	default:
+		ajouter("EXISTS (SELECT 1 FROM libelles lf WHERE lf.uid = m.uid AND lf.libelle = ?)")
+		params = append(params, m.Libelle)
 	}
-	return ou + " AND " + cond, params
+	return ou, params
 }
 
 // Selections : ensembles de messages (numeros du cache) joints a une

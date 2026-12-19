@@ -98,6 +98,12 @@ func (a *App) MettreALaCorbeille(id string, attendu int) ResultatCorbeille {
 	a.mu.Unlock()
 	a.noterEcriture(id, historique.Corbeille, historique.Manuel, res, "")
 	a.emettre(EvCorbeilleFin, FinCorbeille{Compte: id, Resultat: res})
+	// Les messages partis sont maintenant dans la corbeille de Gmail, que la
+	// carte du compte ne montre pas : sa vue « spam et corbeille » est relue
+	// (gmail_rebut.go).
+	if res.Deplaces+res.Absents > 0 && suiteRebut {
+		a.synchroniserRebut(id)
+	}
 	return res
 }
 

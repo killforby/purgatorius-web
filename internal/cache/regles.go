@@ -110,14 +110,25 @@ type MessagesBloques struct {
 
 // ABloquer rend, par expediteur bloque, ses messages recus qui sont dans la
 // boite de reception, arrives depuis son blocage, hors Purgatoire. Ni les
-// messages deja la au moment du blocage, ni ceux ranges ailleurs.
+// messages deja la au moment du blocage, ni ceux ranges ailleurs. Pour une
+// boite Gmail, la boite de reception est le libelle \Inbox.
 func (c *Cache) ABloquer() ([]MessagesBloques, error) {
-	rows, err := c.db.Query(`SELECT m.expediteur, m.uid FROM messages m
+	requete, params := `SELECT m.expediteur, m.uid FROM messages m
 		JOIN purg.bloques b ON b.adresse = m.expediteur
 		JOIN dossiers_messages x ON x.uid = m.uid
 		JOIN dossiers d ON d.id = x.dossier
 		WHERE d.role = ? AND m.boite = 'recu' AND m.date >= b.depuis AND `+horsPurgatoire+`
-		ORDER BY m.expediteur, m.uid`, RoleReception)
+		ORDER BY m.expediteur, m.uid`, []any{RoleReception}
+	if _, gmail, err := c.DossierTous(); err != nil {
+		return nil, err
+	} else if gmail {
+		requete, params = `SELECT m.expediteur, m.uid FROM messages m
+		JOIN purg.bloques b ON b.adresse = m.expediteur
+		WHERE EXISTS (SELECT 1 FROM libelles l WHERE l.uid = m.uid AND l.libelle = ?)
+		AND m.gm_msgid <> 0 AND m.boite = 'recu' AND m.date >= b.depuis AND `+horsPurgatoire+`
+		ORDER BY m.expediteur, m.uid`, []any{LibelleReception}
+	}
+	rows, err := c.db.Query(requete, params...)
 	if err != nil {
 		return nil, err
 	}

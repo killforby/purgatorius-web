@@ -27,11 +27,15 @@ const props = defineProps({
   lecture: { type: String, default: '' },
   recherche: { type: String, default: '' }, // recherche par mots (filtre de la carte)
   texte: { type: Boolean, default: false }, // messages trouves dans le texte des mails reunis
+  libelle: { type: String, default: '' }, // filtre par libelle de la carte (boite Gmail) ; sans effet sur la revue
   choisi: { type: Number, default: 0 }, // UID du message affiche dans le detail
   version: { type: Number, default: 0 }, // change quand le Purgatoire change : liste relue
   envoi: { type: Object, default: null }, // dernier envoi au Purgatoire (ou retrait, en revue) { nombre, taille }, annulable
   purgatoire: { type: Boolean, default: false }, // revue du Purgatoire
   fournisseur: { type: String, default: 'gmail' },
+  // Rien ne part au Purgatoire depuis cette liste (spam et corbeille d'un
+  // compte Gmail, en lecture seule) : pas de bouton d'envoi, pas de glisser.
+  sansEnvoi: { type: Boolean, default: false },
   // Ecran etroit : actions du menu offertes d'un appui dans la barre du bas
   // quand des lignes sont cochees [{ cle, libelle }] (voir Carte.vue).
   raccourcis: { type: Array, default: () => [] },
@@ -49,10 +53,10 @@ function etiquettes(l) {
 // action : une action du menu demandee sans passer par lui (cle, uids).
 const emit = defineEmits(['choisir', 'envoyer', 'retirer', 'annuler', 'actions', 'action']);
 
-// Menu des actions : boite a dossiers seulement (Outlook, IMAP generique),
-// jamais en revue du Purgatoire. Ses entrees dependent de la boite (voir
-// Carte.vue : rien qui ecrive dans une boite en lecture seule).
-const avecActions = computed(() => props.fournisseur !== 'gmail' && !props.purgatoire);
+// Menu des actions : pour toute boite, jamais en revue du Purgatoire. Ses
+// entrees dependent de la boite (voir Carte.vue : rien qui ecrive dans une
+// boite en lecture seule, ni par dossier dans une boite Gmail).
+const avecActions = computed(() => !props.purgatoire);
 
 // Menu des actions d'une ligne : il porte sur toute la selection si la ligne
 // en fait partie, sinon sur cette seule ligne.
@@ -162,7 +166,7 @@ async function chargerIndex(garder = false) {
   try {
     const r = await IndexListe(props.compteId, {
       chemin: props.purgatoire ? [] : props.chemin, boite: props.boite, lecture: props.lecture, tri: tri.value, desc: desc.value, purgatoire: props.purgatoire,
-      recherche: props.purgatoire ? '' : props.recherche, texte: !props.purgatoire && props.texte,
+      recherche: props.purgatoire ? '' : props.recherche, texte: !props.purgatoire && props.texte, libelle: props.purgatoire ? '' : props.libelle,
     });
     if (n !== jeton) return;
     index.value = r;
@@ -234,7 +238,7 @@ onUnmounted(() => { observateur?.disconnect(); oublierAppui(); });
 
 // Changement de filtre : nouvelle liste, selection videe. Changement de tri :
 // meme ensemble, la selection reste.
-watch(() => JSON.stringify([props.compteId, props.chemin, props.boite, props.lecture, props.recherche, props.texte]), () => { coches.value = new Set(); ancre = -1; chargerIndex(); });
+watch(() => JSON.stringify([props.compteId, props.chemin, props.boite, props.lecture, props.recherche, props.texte, props.libelle]), () => { coches.value = new Set(); ancre = -1; chargerIndex(); });
 watch([tri, desc], () => { ancre = -1; chargerIndex(); });
 watch(() => props.version, () => { coches.value = new Set(); ancre = -1; chargerIndex(true); });
 watch(envoyes, (v) => { if (tri.value === (v ? 'expediteur' : 'destinataire')) tri.value = v ? 'destinataire' : 'expediteur'; });
@@ -266,8 +270,8 @@ function toutCocher() { coches.value = new Set(index.value.uids); }
 function effacer() { coches.value = new Set(); ancre = -1; }
 function basculerTout() { if (tout.value) effacer(); else toutCocher(); }
 
-function agirSelection() { emit(props.purgatoire ? 'retirer' : 'envoyer', [...coches.value]); }
-function agirLigne(v) { emit(props.purgatoire ? 'retirer' : 'envoyer', [v.uid]); }
+function agirSelection() { if (!props.sansEnvoi) emit(props.purgatoire ? 'retirer' : 'envoyer', [...coches.value]); }
+function agirLigne(v) { if (!props.sansEnvoi) emit(props.purgatoire ? 'retirer' : 'envoyer', [v.uid]); }
 const texteAnnonce = computed(() => {
   const e = props.envoi;
   if (!e) return '';
@@ -301,7 +305,7 @@ const largeurBarre = (taille) => Math.max(4, (taille / tailleMax.value) * 100) +
 // Raccourci Cmd+Suppr (Ctrl hors Mac) : envoie les lignes cochees au
 // Purgatoire (jamais appele en revue). Renvoie faux s'il n'y en a aucune.
 function envoyerCoches() {
-  if (!coches.value.size) return false;
+  if (!coches.value.size || props.sansEnvoi) return false;
   agirSelection();
   return true;
 }
@@ -326,7 +330,7 @@ defineExpose({ effacer, envoyerCoches });
           </button>
           <span v-else-if="!purgatoire && !etroit" class="groupe">
             <button v-if="avecActions" type="button" class="btn btn-secondaire envoyer" aria-haspopup="menu" @click="menuSelection">{{ t('actions.bouton') }}</button>
-            <button type="button" class="btn btn-principal envoyer" @click="agirSelection">
+            <button v-if="!sansEnvoi" type="button" class="btn btn-principal envoyer" @click="agirSelection">
               <IconePurgatoire />{{ t('purgatoire.envoyer') }}
             </button>
           </span>
@@ -353,7 +357,7 @@ defineExpose({ effacer, envoyerCoches });
       <div ref="zone" class="zone" role="list" :aria-label="t('liste.titre')" @scroll.passive="defiler">
         <p v-if="!total && !erreur" class="vide">{{ t(purgatoire ? 'revue.vide' : 'liste.vide') }}</p>
         <div class="plan" :style="{ height: total * HAUTEUR + 'px' }">
-          <div v-for="v in visibles" :key="v.cle" class="ligne" role="listitem" :draggable="!!v.l && !purgatoire && !etroit" @dragstart="glisser(v, $event)" @contextmenu="menuLigne(v, $event)"
+          <div v-for="v in visibles" :key="v.cle" class="ligne" role="listitem" :draggable="!!v.l && !purgatoire && !sansEnvoi && !etroit" @dragstart="glisser(v, $event)" @contextmenu="menuLigne(v, $event)"
             @touchstart.passive="debutAppui(v, $event)" @touchmove="suiteAppui" @touchend="finAppui" @touchcancel="oublierAppui" :aria-setsize="total" :aria-posinset="v.rang + 1"
             :class="{ choisie: v.uid === choisi, cochee: coches.has(v.uid) }" :style="{ transform: 'translateY(' + v.rang * HAUTEUR + 'px)' }">
             <label class="case"><input type="checkbox" :checked="coches.has(v.uid)" :aria-label="t('liste.selectionner', { objet: v.l?.objet || '' })" @click="cocher(v.rang, $event)"></label>
@@ -380,7 +384,7 @@ defineExpose({ effacer, envoyerCoches });
             <button v-if="v.l && etroit && avecActions" type="button" class="action" aria-haspopup="menu" :aria-label="t('tel.actionsLigne', { objet: v.l.objet || t('carte.sansObjet') })" @click="menuBouton(v, $event)">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
             </button>
-            <button v-else-if="v.l" type="button" class="action" :title="t(purgatoire ? 'revue.retirer' : 'purgatoire.envoyer')"
+            <button v-else-if="v.l && !sansEnvoi" type="button" class="action" :title="t(purgatoire ? 'revue.retirer' : 'purgatoire.envoyer')"
               :aria-label="t(purgatoire ? 'revue.retirerLigne' : 'purgatoire.envoyerLigne', { objet: v.l.objet || t('carte.sansObjet') })" @click="agirLigne(v)">
               <IconeRetirer v-if="purgatoire" :taille="18" />
               <IconePurgatoire v-else :taille="18" />
@@ -392,7 +396,7 @@ defineExpose({ effacer, envoyerCoches });
       <div v-if="etroit && nbSel > 0" class="barre-bas" role="toolbar" :aria-label="t('actions.bouton')">
         <button v-if="purgatoire" type="button" class="fort" :aria-label="t('revue.retirer')" @click="agirSelection"><IconeRetirer :taille="20" /><span>{{ t('tel.barre.retirer') }}</span></button>
         <template v-else>
-          <button type="button" class="fort" :aria-label="t('purgatoire.envoyer')" @click="agirSelection"><IconePurgatoire :taille="20" /><span>{{ t('purgatoire.titre') }}</span></button>
+          <button v-if="!sansEnvoi" type="button" class="fort" :aria-label="t('purgatoire.envoyer')" @click="agirSelection"><IconePurgatoire :taille="20" /><span>{{ t('purgatoire.titre') }}</span></button>
           <template v-if="avecActions">
             <button v-for="r in raccourcis" :key="r.cle" type="button" aria-haspopup="dialog" @click="emit('action', r.cle, [...coches])">
               <svg v-if="r.cle === 'indesirables'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></svg>
@@ -407,7 +411,7 @@ defineExpose({ effacer, envoyerCoches });
         </template>
       </div>
     </div>
-    <p class="aide">{{ t(purgatoire ? 'revue.aide' : avecActions ? 'liste.aideActions' : 'liste.aide') }}</p>
+    <p class="aide">{{ t(purgatoire ? 'revue.aide' : sansEnvoi ? 'liste.aideLecture' : avecActions ? 'liste.aideActions' : 'liste.aide') }}</p>
     <div ref="fantome" class="fantome" aria-hidden="true" />
   </section>
 </template>

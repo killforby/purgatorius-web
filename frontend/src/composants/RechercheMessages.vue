@@ -2,9 +2,10 @@
 // Recherche par mots, au-dessus de la carte. Le champ est un filtre de plus :
 // la carte, la liste des dossiers et la liste des messages ne montrent que
 // les messages retenus. La recherche rapide lit le cache (objet, expediteur,
-// destinataire), sans connexion. Pour une boite Outlook, un bouton demande en
-// plus au serveur de chercher dans le texte des mails, dossier par dossier ;
-// ses resultats s'ajoutent a ceux de la recherche rapide.
+// destinataire), sans connexion. Un bouton demande en plus au serveur de
+// chercher dans le texte des mails (dossier par dossier pour une boite a
+// dossiers, dans « Tous les messages » pour Gmail) ; ses resultats s'ajoutent
+// a ceux de la recherche rapide.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import { OublierRechercheTexte, RechercherTexteOutlook, TotauxRecherche } from '../../wailsjs/go/app/App';
@@ -16,11 +17,12 @@ import { texteErreurSynchro } from '../erreurs.js';
 
 const props = defineProps({
   compteId: { type: String, required: true },
-  microsoft: { type: Boolean, default: false }, // boite Outlook : recherche dans le texte possible
+  microsoft: { type: Boolean, default: false }, // recherche dans le texte proposee
   modelValue: { type: String, default: '' }, // mots appliques a la carte
   texte: { type: Boolean, default: false }, // resultats de la recherche dans le texte reunis
   boite: { type: String, default: '' },
   lecture: { type: String, default: '' },
+  libelle: { type: String, default: '' }, // filtre par libelle de la carte (boite Gmail)
   version: { type: Number, default: 0 }, // change quand la carte change (envoi au Purgatoire, synchro)
   ailleurs: { type: Boolean, default: false }, // la carte n'est pas a la racine : proposer d'y revenir
 });
@@ -74,18 +76,18 @@ async function chargerTotaux() {
   const n = ++jetonTotaux;
   if (!props.modelValue) { totaux.value = null; return; }
   try {
-    const r = await TotauxRecherche(props.compteId, props.boite, props.lecture, props.modelValue);
+    const r = await TotauxRecherche(props.compteId, props.boite, props.lecture, props.modelValue, props.libelle);
     if (n === jetonTotaux) totaux.value = r;
   } catch (_) {
     if (n === jetonTotaux) totaux.value = null; // la carte signale deja ses erreurs
   }
 }
-watch(() => [props.compteId, props.modelValue, props.texte, props.boite, props.lecture, props.version], chargerTotaux, { immediate: true });
+watch(() => [props.compteId, props.modelValue, props.texte, props.boite, props.lecture, props.libelle, props.version], chargerTotaux, { immediate: true });
 
 function texteErreur(r) {
   if (r.code === 'recherche_impossible') return tf('recherche.impossible');
   if (r.code === 'ms_limite') return t('apercu.limite');
-  return texteErreurSynchro(courant.fournisseur === 'imap' ? courant : { fournisseur: 'microsoft' }, r.code, r.detail);
+  return texteErreurSynchro(courant, r.code, r.detail);
 }
 
 async function chercherTexte() {
@@ -119,7 +121,7 @@ const plus = computed(() => (totaux.value ? Math.max(0, totaux.value.nombre - to
 const texteAvancement = computed(() => {
   const a = avancement.value;
   if (!a || !a.dossier) return tf('recherche.connexion');
-  return t('recherche.encours', { dossier: libelleDossier(a.dossier), i: fmtNombre(a.faits + 1), n: fmtNombre(a.total) });
+  return tf('recherche.encours', { dossier: libelleDossier(a.dossier), i: fmtNombre(a.faits + 1), n: fmtNombre(a.total) });
 });
 
 let desabonner = null;
@@ -170,7 +172,8 @@ onBeforeUnmount(() => {
     <p v-if="etat === 'erreur'" class="erreur" role="alert">{{ erreur }}</p>
     <template v-if="etat === 'fait' && bilan">
       <p v-if="bilan.sansAccents" class="aide">{{ tf('recherche.sansAccents', { mots: bilan.mots }) }}</p>
-      <p v-if="bilan.ignores" class="aide">{{ t(bilan.ignores > 1 ? 'recherche.ignores' : 'recherche.ignores1', { n: fmtNombre(bilan.ignores) }) }}</p>
+      <p v-if="courant.fournisseur === 'gmail' || courant.rebut" class="aide">{{ t('recherche.gmailMots') }}</p>
+      <p v-if="bilan.ignores" class="aide">{{ tf(bilan.ignores > 1 ? 'recherche.ignores' : 'recherche.ignores1', { n: fmtNombre(bilan.ignores) }) }}</p>
     </template>
   </section>
 </template>

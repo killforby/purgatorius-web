@@ -74,9 +74,8 @@ func (a *App) MettreEnIndesirablesOutlook(id string, uids []uint32, attendu int)
 		// Jamais de deplacement sans le nombre que la personne a confirme.
 		return ResultatCorbeille{Code: "ecart"}
 	}
-	return a.ecrireOutlook(id, attendu, actionIndesirables, func(ctx context.Context, cc *cache.Cache, opt synchro.OptionsDossiers, rappel func(string, int, int)) (synchro.BilanCorbeille, error) {
-		return synchro.MettreEnIndesirablesDossiers(ctx, cc, opt, uids, attendu, rappel)
-	})
+	// Boite Gmail : de « Tous les messages » vers le spam (gmail_ecritures.go).
+	return a.mettreEnIndesirables(id, uids, attendu, actionIndesirables)
 }
 
 // expediteursMax borne le nombre d'expediteurs traites en une fois.
@@ -153,8 +152,8 @@ func (a *App) preparerDesinscription(id string, delai time.Duration, garder bool
 		return echec(synchro.ErreurAutre, err.Error())
 	}
 	c, ok := r.Compte(id)
-	if !ok || !ecrituresOuvertes(*c) {
-		return echec(synchro.ErreurAutre, "compte Microsoft inconnu")
+	if !ok || !desinscriptionOuverte(*c) {
+		return echec(synchro.ErreurAutre, "compte inconnu")
 	}
 	compte := *c
 	cc, err := a.lecteur(id)

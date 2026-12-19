@@ -63,7 +63,9 @@ func (a *App) LancerSynchro(id string) error {
 	if err != nil {
 		return err
 	}
-	c, ok := r.Compte(id)
+	// Vue : un compte enregistre, ou la vue « spam et corbeille » d'un compte
+	// Gmail (une boite a dossiers sur le serveur de Gmail, gmail_rebut.go).
+	c, ok := r.Vue(id)
 	if !ok {
 		return errors.New("compte inconnu")
 	}
@@ -76,15 +78,21 @@ func (a *App) LancerSynchro(id string) error {
 	var l lecture
 	switch c.Fournisseur() {
 	case comptes.FournisseurMicrosoft:
-		l = a.lectureMicrosoft(*c)
+		l = a.lectureMicrosoft(c)
 	case comptes.FournisseurIMAP:
-		l = a.lectureIMAP(*c)
+		l = a.lectureIMAP(c)
 	case comptes.FournisseurGmail:
 		mdp, err := secrets.Lire(secrets.Cle{ID: id, Adresse: c.Adresse})
 		if err != nil {
 			return err
 		}
 		l = a.lectureGmail(c.Adresse, mdp)
+		l.gmail = true
+		// Le spam et la corbeille de Gmail ne sont pas dans « Tous les
+		// messages » : leur vue est synchronisee a la suite.
+		if suiteRebut {
+			l.apres = func() { a.synchroniserRebut(id) }
+		}
 	default:
 		return errors.New("fournisseur de messagerie inconnu")
 	}
@@ -129,6 +137,11 @@ type lecture struct {
 	// dossiers : boite lue dossier par dossier (Outlook). Apres une synchro
 	// reussie, les expediteurs bloques sont appliques (blocage_microsoft.go).
 	dossiers bool
+	// apres (peut etre nil) : a faire une fois la synchro reussie et close.
+	apres func()
+	// gmail : boite Gmail. Apres une synchro reussie, les expediteurs bloques
+	// sont appliques, comme pour une boite a dossiers.
+	gmail bool
 }
 
 func (a *App) lectureGmail(adresse, mdp string) lecture {
@@ -249,8 +262,17 @@ func (a *App) synchroniser(ctx context.Context, s *enCours, id string, l lecture
 	}
 	log.Printf("synchro %s terminee : %d lus sur %d, %d actualises, en %v", id, b.Lus, b.Total, b.Actualises, time.Since(debut).Round(time.Second))
 	fin(FinSynchro{Lus: b.Lus, Supprimes: b.Supprimes, Actualises: b.Actualises, Total: b.Total})
-	if l.dossiers && a.blocagesAAppliquer(id, cc) {
+	// Messages d'expediteurs bloques a deplacer : boite a dossiers ou l'on
+	// ecrit, ou boite Gmail (vers son spam).
+	appliquer := (l.dossiers || l.gmail) && a.blocagesAAppliquer(id, cc)
+	switch {
+	case appliquer && l.apres != nil:
+		apres := l.apres
+		suite = func() { a.appliquerBlocages(id, false); apres() }
+	case appliquer:
 		suite = func() { a.appliquerBlocages(id, false) }
+	case l.apres != nil:
+		suite = l.apres
 	}
 }
 

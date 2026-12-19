@@ -15,6 +15,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import { ApercuBlocageOutlook, ApercuIndesirablesOutlook, ApercuSignalement, BloquerExpediteursOutlook, MettreEnIndesirablesOutlook, SignalerMessages } from '../../wailsjs/go/app/App';
 import { t } from '../i18n.js';
+import { tf } from '../fournisseurs.js';
 import { fmtNombre, fmtTaille } from '../format.js';
 import { texteErreurAction } from '../erreurs.js';
 
@@ -119,7 +120,7 @@ const manques = computed(() => {
   return [...par.values()];
 });
 const nonTentes = computed(() => (bilan.value && apercu.value ? Math.max(0, apercu.value.nombre - bilan.value.issues.length) : 0));
-function pluriel(cle, n, params) { return t(n > 1 ? cle : cle + '1', { n: fmtNombre(n), ...params }); }
+function pluriel(cle, n, params) { return tf(n > 1 ? cle : cle + '1', { n: fmtNombre(n), ...params }); }
 
 function fermer() { if (!occupe.value) emit('fermer'); }
 // Tant que la fenetre est ouverte, elle a le clavier. Echap ferme ; Tab reste
@@ -190,7 +191,7 @@ onBeforeUnmount(() => {
               <li v-if="apercu.tropGros">{{ pluriel('signalement.note.tropGros', apercu.tropGros) }}</li>
             </ul>
             <div v-if="ecrit" class="suites">
-              <label class="choix"><input v-model="indesirables" type="checkbox"> {{ t('signalement.indesirables') }}</label>
+              <label class="choix"><input v-model="indesirables" type="checkbox"> {{ tf('signalement.indesirables') }}</label>
               <label class="choix"><input v-model="bloquer" type="checkbox"> {{ t(apercu.nombre > 1 ? 'signalement.bloquer' : 'signalement.bloquer1') }}</label>
               <p class="aide retrait">{{ t('signalement.bloquerAide') }}</p>
             </div>

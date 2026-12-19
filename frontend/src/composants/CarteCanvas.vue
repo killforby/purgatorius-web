@@ -21,6 +21,7 @@ const props = defineProps({
   choisi: { type: String, default: '' }, // cle du bloc selectionne
   choisis: { type: Array, default: () => [] }, // cles des blocs de la selection multiple (Maj+clic)
   parRang: { type: Boolean, default: false }, // sous-niveau : teintes selon le rang (voir couleurs.js)
+  sansEnvoi: { type: Boolean, default: false }, // rien ne part au Purgatoire d'ici : l'aide n'en parle pas
 });
 // survol : mise en evidence legere ; choisir (clic) : selection, le panneau
 // de detail s'y fixe (Maj+clic ou Cmd+clic, Ctrl+clic hors Mac : ajoute ou
@@ -212,7 +213,7 @@ watch(() => apparence.version, rafraichir);
         </li>
       </ul>
     </div>
-    <p class="aide">{{ t('carte.aide', { cmd: nomCommande }) }}</p>
+    <p class="aide">{{ t(sansEnvoi ? 'carte.aideLecture' : 'carte.aide', { cmd: nomCommande }) }}</p>
   </div>
 </template>
 

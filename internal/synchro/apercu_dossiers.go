@@ -1,7 +1,8 @@
 package synchro
 
 // Apercu d'un message d'une boite rangee par dossiers (Outlook, Hotmail,
-// Live) : son texte et la liste de ses pieces jointes, lus a la demande.
+// Live, autre messagerie IMAP) ou d'une boite Gmail (OptionsDossiers.Gmail) :
+// son texte et la liste de ses pieces jointes, lus a la demande.
 // Lecture seule : le dossier est ouvert par EXAMINE, le contenu demande par
 // BODY.PEEK (le message n'est pas marque comme lu), rien n'est ecrit dans le
 // cache et aucune piece jointe n'est telechargee.
@@ -52,7 +53,13 @@ func ApercuDossiers(ctx context.Context, c *cache.Cache, opt OptionsDossiers, ui
 	if err := opt.authentifier(cli, secret); err != nil {
 		return echec(err)
 	}
-	etat, err := cli.Examiner(e.Dossier)
+	nom := e.Dossier
+	if e.Tous {
+		if nom, err = nomSurLeServeur(cli, cache.Dossier{Role: cache.RoleTous}); err != nil {
+			return echec(err)
+		}
+	}
+	etat, err := cli.Examiner(nom)
 	if err != nil {
 		if _, ok := refusServeur(err); ok {
 			return echec(ErrApercuAbsent) // dossier supprime ou renomme

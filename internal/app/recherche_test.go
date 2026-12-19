@@ -129,7 +129,7 @@ func TestRechercheMicrosoft(t *testing.T) {
 	if n := compte("facture", true); n != 1 {
 		t.Fatalf("texte demande sans recherche : %d", n)
 	}
-	tot, err := a.TotauxRecherche(cv.ID, "", "", "facture")
+	tot, err := a.TotauxRecherche(cv.ID, "", "", "facture", "")
 	if err != nil || tot.RapideNombre != 1 || tot.Nombre != 1 || tot.RapideTaille != 1000 || tot.Texte {
 		t.Fatalf("totaux avant : %+v %v", tot, err)
 	}
@@ -167,14 +167,14 @@ func TestRechercheMicrosoft(t *testing.T) {
 	if n := compte("commande", true); n != 1 {
 		t.Fatalf("autres mots : la selection ne doit pas servir : %d", n)
 	}
-	tot, err = a.TotauxRecherche(cv.ID, "", "", "facture")
+	tot, err = a.TotauxRecherche(cv.ID, "", "", "facture", "")
 	if err != nil || tot.RapideNombre != 1 || tot.Nombre != 3 || tot.Taille != 1205 || !tot.Texte {
 		t.Fatalf("totaux apres : %+v %v", tot, err)
 	}
-	if tot, err = a.TotauxRecherche(cv.ID, "envoye", "", "facture"); err != nil || tot.RapideNombre != 0 || tot.Nombre != 1 || !tot.Texte {
+	if tot, err = a.TotauxRecherche(cv.ID, "envoye", "", "facture", ""); err != nil || tot.RapideNombre != 0 || tot.Nombre != 1 || !tot.Texte {
 		t.Fatalf("totaux, envoyes : %+v %v", tot, err)
 	}
-	if tot, err = a.TotauxRecherche(cv.ID, "", "", "commande"); err != nil || tot.Nombre != 1 || tot.Texte {
+	if tot, err = a.TotauxRecherche(cv.ID, "", "", "commande", ""); err != nil || tot.Nombre != 1 || tot.Texte {
 		t.Fatalf("totaux, autres mots : %+v %v", tot, err)
 	}
 
@@ -230,7 +230,7 @@ func TestRechercheMicrosoft(t *testing.T) {
 	if n := compte("reunion", true); n != 0 {
 		t.Fatalf("apres oubli : %d", n)
 	}
-	if tot, _ = a.TotauxRecherche(cv.ID, "", "", "reunion"); tot.Texte {
+	if tot, _ = a.TotauxRecherche(cv.ID, "", "", "reunion", ""); tot.Texte {
 		t.Fatalf("totaux apres oubli : %+v", tot)
 	}
 	a.OublierRechercheTexte(cv.ID) // sans effet la seconde fois
@@ -332,8 +332,8 @@ func TestRechercheMicrosoft(t *testing.T) {
 	}
 }
 
-// Compte Gmail : la recherche rapide filtre la carte ; pas de recherche dans
-// le texte.
+// Compte Gmail vide : la recherche rapide filtre la carte, et la recherche
+// dans le texte ne trouve rien sans rien demander au serveur.
 func TestRechercheGmail(t *testing.T) {
 	a := NewApp()
 	b := &imaptest.Boite{UIDValidity: 1}
@@ -343,10 +343,10 @@ func TestRechercheGmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.SupprimerCompte(cv.ID) })
-	if r := a.RechercherTexteOutlook(cv.ID, "facture"); r.OK || r.Code != synchro.ErreurAutre {
-		t.Fatalf("recherche dans le texte d'un compte Gmail : %+v", r)
+	if r := a.RechercherTexteOutlook(cv.ID, "facture"); !r.OK || r.Trouves != 0 || r.Dossiers != 0 {
+		t.Fatalf("recherche dans le texte d'un compte Gmail vide : %+v", r)
 	}
-	if tot, err := a.TotauxRecherche(cv.ID, "", "", "facture"); err != nil || tot.Nombre != 0 || tot.Texte {
+	if tot, err := a.TotauxRecherche(cv.ID, "", "", "facture", ""); err != nil || tot.Nombre != 0 || !tot.Texte {
 		t.Fatalf("totaux d'un compte Gmail vide : %+v %v", tot, err)
 	}
 	if _, err := a.Carte(cv.ID, cache.RequeteCarte{Axes: []string{"domaine"}, Metrique: "taille", Mots: cache.Mots{Recherche: "facture", Texte: true}}); err != nil {

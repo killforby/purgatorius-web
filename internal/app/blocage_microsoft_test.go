@@ -429,8 +429,10 @@ func TestBlocagesMicrosoft(t *testing.T) {
 	}
 }
 
-// Un compte Gmail n'a pas d'expediteurs bloques.
-func TestBlocagesRefuseGmail(t *testing.T) {
+// Une boite Gmail a ses expediteurs bloques, meme avant sa premiere synchro
+// (gmail_ecritures_test.go les suit de bout en bout) ; un compte inconnu n'en
+// a pas.
+func TestBlocagesGmailAvantSynchro(t *testing.T) {
 	a := NewApp()
 	b := &imaptest.Boite{UIDValidity: 1}
 	a.connecterIMAP = func(ctx context.Context) (*imap.Client, error) { return b.Connecter(t), nil }
@@ -445,22 +447,26 @@ func TestBlocagesRefuseGmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.SupprimerCompte(cv.ID) })
-	if n, err := a.BloquerExpediteursOutlook(cv.ID, []string{"x@y.example"}); err == nil || n != 0 {
+	if n, err := a.BloquerExpediteursOutlook(cv.ID, []string{"x@y.example", "blocages-gmail@example.invalid", "pas une adresse"}); err != nil || n != 1 {
 		t.Fatalf("blocage sur un compte Gmail : %d %v", n, err)
 	}
-	if err := a.DebloquerExpediteurOutlook(cv.ID, "x@y.example"); err == nil {
-		t.Fatal("deblocage sur un compte Gmail accepte")
+	if e, err := a.BlocagesOutlook(cv.ID); err != nil || len(e.Bloques) != 1 || e.Bloques[0].Adresse != "x@y.example" || e.EnAttente != 0 {
+		t.Fatalf("etat des blocages : %+v %v", e, err)
 	}
-	if _, err := a.BlocagesOutlook(cv.ID); err == nil {
-		t.Fatal("etat des blocages d'un compte Gmail rendu")
+	// Rien a deplacer : rien n'est annonce, aucune session.
+	if r := a.AppliquerBlocagesOutlook(cv.ID); r.Code != "" || r.Deplaces != 0 || annonces != 0 {
+		t.Fatalf("application sans message : %+v, %d annonces", r, annonces)
 	}
-	if _, err := a.ApercuBlocageOutlook(cv.ID, []uint32{1}); err == nil {
-		t.Fatal("apercu de blocage d'un compte Gmail rendu")
+	if err := a.DebloquerExpediteurOutlook(cv.ID, "x@y.example"); err != nil {
+		t.Fatal(err)
 	}
-	if r := a.AppliquerBlocagesOutlook(cv.ID); r.Code != synchro.ErreurAutre || r.Deplaces != 0 || annonces != 1 {
-		t.Fatalf("application sur un compte Gmail : %+v, %d annonces", r, annonces)
+	if e, err := a.BlocagesOutlook(cv.ID); err != nil || len(e.Bloques) != 0 {
+		t.Fatalf("etat apres deblocage : %+v %v", e, err)
 	}
 	if n, err := a.BloquerExpediteursOutlook("inconnu", []string{"x@y.example"}); err == nil || n != 0 {
 		t.Fatalf("blocage sur un compte inconnu : %d %v", n, err)
+	}
+	if r := a.AppliquerBlocagesOutlook("inconnu"); r.Code != synchro.ErreurAutre || r.Deplaces != 0 || annonces != 1 {
+		t.Fatalf("application sur un compte inconnu : %+v, %d annonces", r, annonces)
 	}
 }

@@ -72,10 +72,43 @@ type OptionsDossiers struct {
 	// dossiers classes et les capacites du serveur : ce que la session vient
 	// de constater, sans rien lire de plus.
 	Inventaire func(dossiers []microsoft.Dossier, capacites []string)
+	// Gmail : boite Gmail, pour les lectures a la demande (apercu, recherche
+	// dans le texte, en-tetes de desinscription, message entier). La session
+	// s'ouvre par le mot de passe d'application (MotDePasse), sur le serveur
+	// de Gmail si Hote est vide, et tout se lit dans « Tous les messages »,
+	// que le serveur designe par \All. La synchro d'une boite Gmail reste
+	// celle de Lancer.
+	Gmail bool
+	// MotDePasseGmail : boite a dossiers sur le serveur de Gmail (le spam et
+	// la corbeille d'un compte Gmail, qui ne sont pas dans « Tous les
+	// messages »). Les dossiers se lisent chacun sous son nom, comme ceux
+	// d'une boite IMAP generique ; seule la session s'ouvre comme celle de la
+	// synchro de Gmail : LOGIN, avec l'adresse et le mot de passe
+	// d'application sans ses espaces.
+	MotDePasseGmail bool
 	// LectureSeule : rien ne doit etre ecrit dans la boite avec ces options.
 	// Toute ecriture (corbeille, indesirables, vidages) est refusee avant
 	// meme d'ouvrir une connexion (ErrLectureSeule).
 	LectureSeule bool
+}
+
+// nomSurLeServeur rend le nom IMAP du dossier d : le sien, ou, pour le dossier
+// unique d'une boite Gmail (cache.RoleTous), celui que le serveur designe par
+// \All (ErrTousLesMessagesAbsent s'il ne l'expose pas en IMAP).
+func nomSurLeServeur(cli *imap.Client, d cache.Dossier) (string, error) {
+	if d.Role != cache.RoleTous {
+		return d.Nom, nil
+	}
+	dossiers, err := cli.Dossiers()
+	if err != nil {
+		return "", err
+	}
+	for _, x := range dossiers {
+		if x.Special(`\All`) {
+			return x.Nom, nil
+		}
+	}
+	return "", ErrTousLesMessagesAbsent
 }
 
 // ErrLectureSeule : ecriture demandee sur une boite ouverte en lecture seule.
@@ -88,6 +121,14 @@ var ErrSansServeur = errors.New("boite a mot de passe sans serveur")
 // et refuse celles qui ne disent pas comment ouvrir la session. quoi nomme
 // l'operation dans l'erreur.
 func (opt *OptionsDossiers) preparer(quoi string) error {
+	if opt.Gmail {
+		if opt.Jeton != nil || opt.MotDePasse == nil {
+			return errors.New(quoi + " : une boite Gmail s'ouvre par son mot de passe d'application")
+		}
+		if opt.Hote == "" {
+			opt.Hote = imap.HoteGmail
+		}
+	}
 	switch {
 	case opt.Jeton == nil && opt.MotDePasse == nil:
 		return errors.New(quoi + " sans jeton d'acces")
@@ -121,6 +162,11 @@ func (opt OptionsDossiers) secret(ctx context.Context) (string, error) {
 func (opt OptionsDossiers) authentifier(cli *imap.Client, secret string) error {
 	if opt.MotDePasse == nil {
 		return cli.AuthentifierOAuth(opt.Adresse, secret)
+	}
+	if opt.Gmail || opt.MotDePasseGmail {
+		// Comme la synchro de Gmail : l'adresse, et le mot de passe
+		// d'application sans ses espaces.
+		return cli.Authentifier(opt.Adresse, secret)
 	}
 	identifiant := opt.Identifiant
 	if identifiant == "" {
@@ -298,6 +344,11 @@ func duLotDossier(lot []uint32, msgs []imap.Message) []imap.Message {
 // etre nil. Une connexion perdue en cours de route est rouverte (avec un
 // nouveau jeton) et la lecture reprend la ou elle en etait.
 func LancerDossiers(ctx context.Context, c *cache.Cache, opt OptionsDossiers, rappel func(Progression)) (Bilan, error) {
+	if opt.Gmail {
+		// Une boite Gmail lue dossier par dossier compterait chaque message
+		// autant de fois qu'il a de libelles : sa synchro est celle de Lancer.
+		return Bilan{}, errors.New("synchro : une boite Gmail ne se synchronise pas dossier par dossier")
+	}
 	debut := time.Now()
 	if opt.Lot <= 0 {
 		opt.Lot = 200

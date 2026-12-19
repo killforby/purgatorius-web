@@ -313,6 +313,12 @@ func (a *App) DefinirLangue(langue string) error {
 // reprend la ou le precedent s'est arrete. Pendant la suppression, rien ne
 // peut rouvrir le compte (verifierCompte). Rien n'est modifie dans Gmail.
 func (a *App) SupprimerCompte(id string) error {
+	// La vue « spam et corbeille » d'un compte Gmail n'est pas un compte : elle
+	// part avec le sien.
+	if _, ok := comptes.ParentRebut(id); ok {
+		return errors.New("compte inconnu")
+	}
+	rebut := comptes.IDRebut(id)
 	a.mu.Lock()
 	if a.suppressions[id] {
 		a.mu.Unlock()
@@ -332,6 +338,14 @@ func (a *App) SupprimerCompte(id string) error {
 	if err := a.arreterSynchro(id, 10*time.Second); err != nil {
 		return err
 	}
+	// Sa vue « spam et corbeille » (compte Gmail) : synchro arretee, lectures
+	// en cours oubliees. Sans objet, et sans effet, pour un autre compte.
+	if err := a.arreterSynchro(rebut, 10*time.Second); err != nil {
+		return err
+	}
+	a.oublierApercu(rebut)
+	a.OublierRechercheTexte(rebut)
+	a.fermerLecteur(rebut)
 	a.oublierApercu(id)
 	a.OublierRechercheTexte(id)
 	a.oublierDesinscriptions(id)
@@ -352,7 +366,7 @@ func (a *App) SupprimerCompte(id string) error {
 	if err := a.supprimerSecret(secrets.Cle{ID: id, Adresse: c.Adresse}); err != nil {
 		return fmt.Errorf("coffre du systeme : %w", err)
 	}
-	for _, d := range []string{"cache/comptes/" + id, "travail/comptes/" + id} {
+	for _, d := range []string{"cache/comptes/" + id, "travail/comptes/" + id, "cache/comptes/" + rebut, "travail/comptes/" + rebut} {
 		if err := store.RemoveDir(d); err != nil {
 			return err
 		}

@@ -561,8 +561,8 @@ func TestSignalerMessagesEnCours(t *testing.T) {
 }
 
 // Signaler lit la boite, donc marche pour une boite Outlook comme pour une
-// boite IMAP en lecture seule ; jamais pour Gmail, dont le chemin n'est pas
-// celui-la.
+// boite IMAP en lecture seule (et pour Gmail : TestGmailSignalement). Un
+// compte dont aucun message n'est connu ne signale rien.
 func TestSignalerMessagesComptes(t *testing.T) {
 	registreAPart(t)
 	o := boiteOrange()
@@ -595,7 +595,7 @@ func TestSignalerMessagesComptes(t *testing.T) {
 		t.Fatalf("ecritures dans la boite : %q", o.Ecritures())
 	}
 
-	// Gmail : refuse avant tout.
+	// Compte Gmail jamais synchronise : aucun message connu, rien ne part.
 	if _, err := comptes.Modifier(func(r *comptes.Registre) error {
 		r.Comptes = append(r.Comptes, comptes.Compte{ID: comptes.ID("moi@gmail.example"), Nom: "Gmail", Adresse: "moi@gmail.example", Mode: comptes.ModeMotDePasseApp})
 		return nil
@@ -606,8 +606,15 @@ func TestSignalerMessagesComptes(t *testing.T) {
 	if r := a.SignalerMessages(comptes.ID("moi@gmail.example"), []uint32{1}, 1); r.Code == "" || len(f.signalements()) != avant {
 		t.Fatalf("signalement depuis Gmail : %+v", r)
 	}
-	if _, err := a.ApercuSignalement(comptes.ID("moi@gmail.example"), []uint32{1}); err == nil {
-		t.Fatal("apercu de signalement pour Gmail")
+	if ap, err := a.ApercuSignalement(comptes.ID("moi@gmail.example"), []uint32{1}); err != nil || ap.Nombre != 0 || len(ap.Lignes) != 0 {
+		t.Fatalf("apercu de signalement pour un compte Gmail vide : %+v %v", ap, err)
+	}
+	t.Cleanup(func() { a.fermerLecteur(comptes.ID("moi@gmail.example")) })
+	if r := a.SignalerMessages("compte-inconnu", []uint32{1}, 1); r.Code != "autre" {
+		t.Fatalf("signalement depuis un compte inconnu : %+v", r)
+	}
+	if _, err := a.ApercuSignalement("compte-inconnu", []uint32{1}); err == nil {
+		t.Fatal("apercu de signalement pour un compte inconnu")
 	}
 }
 

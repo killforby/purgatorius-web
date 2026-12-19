@@ -50,7 +50,11 @@ func LireEntetesListe(ctx context.Context, c *cache.Cache, opt OptionsDossiers, 
 		if ctx.Err() != nil {
 			return echec(ctx.Err())
 		}
-		etat, err := cli.Examiner(l.Dossier.Nom)
+		nom, err := nomSurLeServeur(cli, l.Dossier)
+		if err != nil {
+			return echec(err)
+		}
+		etat, err := cli.Examiner(nom)
 		if err != nil {
 			if _, ok := refusServeur(err); ok {
 				continue // dossier supprime ou renomme depuis la synchro

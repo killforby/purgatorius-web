@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { courant } from './fournisseurs.js';
+import { roleRebut } from './vueGmail.js';
 import { fmtTaille } from './format.js';
 
 export const AXES = ['domaine', 'expediteur', 'destinataire', 'titre', 'boite', 'categorie', 'annee', 'mois', 'tranche'];
@@ -25,8 +26,22 @@ export function roleDossier(nom) {
 }
 
 export function libelleDossier(nom) {
+  // Vue « spam et corbeille » d'un compte Gmail : ses deux dossiers, que le
+  // serveur nomme dans la langue de la boite (« [Gmail]/Corbeille »).
+  const rebut = roleRebut(nom);
+  if (rebut) return t('rebut.' + rebut);
   const role = roleDossier(nom);
   return role ? t('ms.role.' + role) : nom;
+}
+
+// Libelles de Gmail : ceux du systeme que la liste du flanc propose ont un
+// nom traduit ; ceux de l'utilisateur gardent le leur. LIBELLE_SANS : valeur
+// du filtre « sans libelle » (cache.LibelleSans).
+export const LIBELLE_SANS = '\\Sans';
+const LIBELLES_GMAIL = { '\\Inbox': 'reception', '\\Sent': 'envoyes', '\\Draft': 'brouillons', '\\Starred': 'suivis', '\\Important': 'importants', [LIBELLE_SANS]: 'sans' };
+export function libelleGmail(nom) {
+  const cle = LIBELLES_GMAIL[nom];
+  return cle ? t('libelles.' + cle) : nom;
 }
 
 // Libelle affiche d'une valeur d'axe.

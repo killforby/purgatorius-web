@@ -1,7 +1,8 @@
 package synchro
 
 // Recherche dans le texte des messages d'une boite rangee par dossiers
-// (Outlook, Hotmail, Live). Le cache ne contient pas le texte : c'est le
+// (Outlook, Hotmail, Live), ou d'une boite Gmail, dans son dossier unique
+// (« Tous les messages »). Le cache ne contient pas le texte : c'est le
 // serveur qui cherche (SEARCH BODY), dossier par dossier, et rend les
 // messages qui contiennent les mots. Lecture seule : chaque dossier est
 // ouvert par EXAMINE, rien n'est telecharge ni ecrit.
@@ -91,6 +92,22 @@ func RechercherTexteDossiers(ctx context.Context, c *cache.Cache, opt OptionsDos
 			dossiers = append(dossiers, aFouiller{d, uids})
 		}
 	}
+	// Boite Gmail : un seul dossier, ou le numero du cache est l'UID IMAP.
+	if d, ok, err := c.DossierTous(); err != nil {
+		return b, err
+	} else if ok {
+		enCache, err := c.UIDs()
+		if err != nil {
+			return b, err
+		}
+		if len(enCache) > 0 {
+			uids := make(map[uint32]uint32, len(enCache))
+			for u := range enCache {
+				uids[u] = u
+			}
+			dossiers = append(dossiers, aFouiller{d, uids})
+		}
+	}
 	if len(dossiers) == 0 {
 		return b, nil
 	}
@@ -122,8 +139,12 @@ func RechercherTexteDossiers(ctx context.Context, c *cache.Cache, opt OptionsDos
 		if ctx.Err() != nil {
 			return echec(ctx.Err())
 		}
-		rappel(x.d.Nom, i, len(dossiers))
-		etat, err := cli.Examiner(x.d.Nom)
+		nom, err := nomSurLeServeur(cli, x.d)
+		if err != nil {
+			return echec(err)
+		}
+		rappel(nom, i, len(dossiers))
+		etat, err := cli.Examiner(nom)
 		if err != nil {
 			if _, ok := refusServeur(err); ok {
 				b.Ignores++ // dossier supprime ou renomme depuis la synchro

@@ -26,13 +26,17 @@ import { texteBlocages as phraseBlocages } from '../blocages.js';
 const props = defineProps({
   compteId: { type: String, required: true },
   onglet: { type: String, default: 'expediteurs' }, // onglet a l'ouverture : 'expediteurs' | 'bloques'
+  // ecrit : l'application peut deplacer des messages dans cette boite, donc
+  // bloquer des expediteurs. Sinon (boite Gmail) l'ecran ne montre que les
+  // expediteurs : ni onglet « Bloques », ni bouton « Bloquer ».
+  ecrit: { type: Boolean, default: true },
 });
 // change(n) : la boite ou le Purgatoire ont change, la carte est a recharger ;
 // n : messages partis de leur dossier (la synchro les retrouve).
 const emit = defineEmits(['fermer', 'change']);
 
 const boite = ref(null);
-const vue = ref(props.onglet === 'bloques' ? 'bloques' : 'expediteurs');
+const vue = ref(props.ecrit && props.onglet === 'bloques' ? 'bloques' : 'expediteurs');
 const etat = ref('chargement'); // chargement | pret | analyse | envoi | erreur
 const erreur = ref('');
 const travail = ref(''); // expediteur dont une action est en cours (visite, Purgatoire, blocage)
@@ -188,6 +192,7 @@ const plafond = ref(100);
 const annonce = ref(''); // ce que la derniere application des blocages a fait
 
 async function chargerBlocages() {
+  if (!props.ecrit) return;
   const e = await BlocagesOutlook(props.compteId);
   bloques.value = e.bloques || [];
   journal.value = e.journal || [];
@@ -300,7 +305,7 @@ onBeforeUnmount(() => {
     <div ref="boite" class="fenetre" role="dialog" aria-modal="true" aria-labelledby="titre-lettres" tabindex="-1" :aria-busy="occupe">
       <div class="tete">
         <h2 id="titre-lettres">{{ t('lettres.titre') }}</h2>
-        <div class="onglets" role="tablist">
+        <div v-if="ecrit" class="onglets" role="tablist">
           <button type="button" role="tab" :aria-selected="vue === 'expediteurs'" @click="vue = 'expediteurs'">{{ t('lettres.onglet.expediteurs') }}</button>
           <button type="button" role="tab" :aria-selected="vue === 'bloques'" @click="vue = 'bloques'">{{ t('lettres.onglet.bloques', { n: fmtNombre(bloques.length) }) }}</button>
         </div>
@@ -350,8 +355,10 @@ onBeforeUnmount(() => {
               <p class="gestes">
                 <button v-if="l.methode === 'lien' && l.ouvrable && !l.page?.ok" type="button" class="btn btn-secondaire petit" :disabled="occupe" @click="ouvrirLien(l)">{{ t('actions.visite.bouton') }}</button>
                 <button v-if="l.messages > 0" type="button" class="btn btn-secondaire petit" :disabled="occupe" @click="versPurgatoire([l])">{{ t('lettres.purgatoire') }}</button>
-                <button v-if="l.bloque" type="button" class="btn btn-secondaire petit" :disabled="occupe" @click="debloquer(l.adresse)">{{ t('lettres.debloquer') }}</button>
-                <button v-else type="button" class="btn btn-secondaire petit" :disabled="occupe" @click="bloquer(l)">{{ t('lettres.bloquer') }}</button>
+                <template v-if="ecrit">
+                  <button v-if="l.bloque" type="button" class="btn btn-secondaire petit" :disabled="occupe" @click="debloquer(l.adresse)">{{ t('lettres.debloquer') }}</button>
+                  <button v-else type="button" class="btn btn-secondaire petit" :disabled="occupe" @click="bloquer(l)">{{ t('lettres.bloquer') }}</button>
+                </template>
               </p>
             </li>
           </ul>
@@ -359,7 +366,7 @@ onBeforeUnmount(() => {
         </div>
         <p v-if="avancement" class="aide" role="status">{{ t('lettres.envoi', { faits: fmtNombre(avancement.faits), total: fmtNombre(avancement.total) }) }}</p>
         <p v-if="parti" class="fait" role="status">{{ t(parti.nombre > 1 ? 'purgatoire.envoyes' : 'purgatoire.envoyes1', { n: fmtNombre(parti.nombre), taille: fmtTaille(parti.taille) }) }}</p>
-        <p v-if="cochees.length" class="aide">{{ t('actions.desinscription.avertissement') }}</p>
+        <p v-if="cochees.length" class="aide">{{ tf('actions.desinscription.avertissement') }}</p>
         <div v-if="quittes.length" class="suite">
           <span>{{ t('actions.desinscription.suite') }}</span>
           <button type="button" class="btn btn-secondaire" :disabled="occupe" @click="versPurgatoire(quittes)">{{ t('actions.desinscription.purgatoire') }}</button>

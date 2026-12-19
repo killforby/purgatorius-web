@@ -229,19 +229,19 @@ type ApercuSignalement struct {
 	TropGros int `json:"tropGros"`
 }
 
-// compteASignaler rend le compte s'il a une boite rangee par dossiers
-// (Outlook, autre messagerie IMAP), qu'elle soit en lecture seule ou non :
-// signaler ne fait que lire la boite.
+// compteASignaler rend le compte s'il existe (Outlook, autre messagerie IMAP
+// ou Gmail), que sa boite soit en lecture seule ou non : signaler ne fait
+// que lire la boite.
 func compteASignaler(id string) (comptes.Compte, error) {
 	r, err := comptes.Lire()
 	if err != nil {
 		return comptes.Compte{}, err
 	}
-	c, ok := r.Compte(id)
-	if !ok || !c.ADossiers() {
-		return comptes.Compte{}, errors.New("compte a dossiers inconnu")
+	c, ok := r.Vue(id)
+	if !ok {
+		return comptes.Compte{}, errors.New("compte inconnu")
 	}
-	return *c, nil
+	return c, nil
 }
 
 // sansDoublon rend uids sans repetition, dans l'ordre.

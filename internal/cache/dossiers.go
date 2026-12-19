@@ -523,22 +523,58 @@ func (c *Cache) ListeDossiers(boite, lecture string, m Mots) ([]LigneDossier, er
 	return out, rows.Err()
 }
 
+// RoleTous : role du dossier unique d'une boite Gmail (« Tous les messages »,
+// que le serveur designe par l'attribut \All). Son nom depend de la langue du
+// compte : il n'est pas garde ici, la session le retrouve par son attribut.
+const RoleTous = "tous"
+
+// DossierTous rend le dossier unique d'une boite Gmail, avec sa numerotation
+// a la derniere synchro (le numero du cache d'un message y est son UID IMAP).
+// ok vaut faux pour une boite rangee par dossiers, ou jamais synchronisee.
+func (c *Cache) DossierTous() (d Dossier, ok bool, err error) {
+	v, err := c.Meta("uidvalidity")
+	if err != nil {
+		return d, false, err
+	}
+	n, errNombre := strconv.ParseUint(v, 10, 32)
+	if errNombre != nil || n == 0 {
+		return d, false, nil
+	}
+	return Dossier{Role: RoleTous, UIDValidity: uint32(n)}, true, nil
+}
+
 // Emplacement : ou lire un message dans la boite (dossier, numerotation du
-// dossier a la derniere synchro, UID du message dans ce dossier).
+// dossier a la derniere synchro, UID du message dans ce dossier). Tous : le
+// dossier est celui d'une boite Gmail (RoleTous), sans nom ici.
 type Emplacement struct {
 	Dossier     string
+	Tous        bool
 	UIDValidity uint32
 	UIDIMAP     uint32
 }
 
-// EmplacementMessage rend l'emplacement du message uid d'une boite rangee
-// par dossiers ; connu vaut faux si le cache ne le connait pas (ou plus).
+// EmplacementMessage rend l'emplacement du message uid ; connu vaut faux si
+// le cache ne le connait pas (ou plus).
 func (c *Cache) EmplacementMessage(uid uint32) (e Emplacement, connu bool, err error) {
 	err = c.db.QueryRow(`SELECT d.nom, d.uidvalidity, x.uid_imap
 		FROM dossiers_messages x JOIN dossiers d ON d.id = x.dossier
 		WHERE x.uid = ?`, uid).Scan(&e.Dossier, &e.UIDValidity, &e.UIDIMAP)
-	if errors.Is(err, sql.ErrNoRows) {
-		return e, false, nil
+	if !errors.Is(err, sql.ErrNoRows) {
+		return e, err == nil, err
 	}
-	return e, err == nil, err
+	// Boite Gmail : le message est dans « Tous les messages », sous son
+	// numero du cache.
+	tous, ok, err := c.DossierTous()
+	if err != nil || !ok {
+		return Emplacement{}, false, err
+	}
+	var present int
+	err = c.db.QueryRow("SELECT 1 FROM messages WHERE uid = ?", uid).Scan(&present)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Emplacement{}, false, nil
+	}
+	if err != nil {
+		return Emplacement{}, false, err
+	}
+	return Emplacement{Tous: true, UIDValidity: tous.UIDValidity, UIDIMAP: uid}, true, nil
 }

@@ -73,6 +73,15 @@ type Outlook struct {
 	Capacites string
 	// Separateur de hierarchie rendu par LIST ("/" par defaut).
 	Separateur string
+	// Gmail : le serveur joue une boite Gmail. X-GM-EXT-1 est annonce, et la
+	// lecture des messages rend leurs X-GM-MSGID, X-GM-THRID et X-GM-LABELS
+	// quand ils sont demandes (synchro de « Tous les messages »). A regler
+	// avec MotDePasse (mot de passe d'application) et un dossier d'attribut
+	// \All.
+	Gmail bool
+	// Categories : reponses aux recherches X-GM-RAW de la synchro de Gmail
+	// (ex. "category:promotions" -> UID de « Tous les messages »).
+	Categories map[string][]uint32
 
 	fetchs    int
 	sessions  int
@@ -281,13 +290,14 @@ func (o *Outlook) Connecter(t testing.TB) *imap.Client {
 }
 
 var (
-	reAuth      = regexp.MustCompile(`^AUTHENTICATE XOAUTH2(?: (\S+))?$`)
-	rePlain     = regexp.MustCompile(`^AUTHENTICATE PLAIN(?: (\S+))?$`)
-	reLoginMdp  = regexp.MustCompile(`^LOGIN "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"$`)
-	reLoginLitt = regexp.MustCompile(`^LOGIN \{(\d+)\}$`)
-	reStatus    = regexp.MustCompile(`^STATUS "(.*)" \(MESSAGES\)$`)
-	reExamine   = regexp.MustCompile(`^EXAMINE "(.*?)"( \(CONDSTORE\))?$`)
-	reSelect    = regexp.MustCompile(`^SELECT "(.*)"$`)
+	reAuth           = regexp.MustCompile(`^AUTHENTICATE XOAUTH2(?: (\S+))?$`)
+	rePlain          = regexp.MustCompile(`^AUTHENTICATE PLAIN(?: (\S+))?$`)
+	reLoginMdp       = regexp.MustCompile(`^LOGIN "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"$`)
+	reLoginLitt      = regexp.MustCompile(`^LOGIN \{(\d+)\}$`)
+	reRechercheGmail = regexp.MustCompile(`^UID SEARCH X-GM-RAW "(.*)"$`)
+	reStatus         = regexp.MustCompile(`^STATUS "(.*)" \(MESSAGES\)$`)
+	reExamine        = regexp.MustCompile(`^EXAMINE "(.*?)"( \(CONDSTORE\))?$`)
+	reSelect         = regexp.MustCompile(`^SELECT "(.*)"$`)
 	// Verification avant ecriture, et commandes qui modifient la boite.
 	reEmpreintes = regexp.MustCompile(`^UID FETCH (\S+) \(UID RFC822\.SIZE INTERNALDATE\)$`)
 	reMove       = regexp.MustCompile(`^UID MOVE (\S+) "(.*)"$`)
@@ -304,12 +314,12 @@ var (
 	reCorps    = regexp.MustCompile(`BODY "((?:[^"\\]|\\.)*)"`)
 	reLitteral = regexp.MustCompile(`\{(\d+)\}$`)
 	// FETCH de messages, avec ou sans BODYSTRUCTURE (groupe 2).
-	reFetchStandard = regexp.MustCompile(`^UID FETCH (\S+) \(UID RFC822\.SIZE INTERNALDATE FLAGS (BODYSTRUCTURE )?BODY\.PEEK\[HEADER\.FIELDS \(FROM SUBJECT TO CC\)\]\)$`)
+	reFetchStandard = regexp.MustCompile(`^UID FETCH (\S+) \(UID RFC822\.SIZE INTERNALDATE FLAGS (?:X-GM-MSGID X-GM-THRID X-GM-LABELS )?(BODYSTRUCTURE )?BODY\.PEEK\[HEADER\.FIELDS \(FROM SUBJECT TO CC\)\]\)$`)
 )
 
 // fetchOutlook rend un message comme Exchange : date au jour sur deux
 // chiffres, en-tetes en litteral, structure avec piece jointe si PJ > 0.
-func fetchOutlook(seq int, m Message, structure bool) string {
+func fetchOutlook(seq int, m Message, structure, gmail bool) string {
 	entetes := "From: " + m.De + "\r\nSubject: " + m.Objet + "\r\n"
 	if m.A != "" {
 		entetes += "To: " + m.A + "\r\n"
@@ -322,6 +332,9 @@ func fetchOutlook(seq int, m Message, structure bool) string {
 		if m.PJ > 0 {
 			corps = fmt.Sprintf(`BODYSTRUCTURE (%s("application" "pdf" ("name" "piece.pdf") NIL NIL "base64" %d NIL ("attachment" ("filename" "piece.pdf")) NIL) "mixed" ("boundary" "x") NIL NIL) `, texte, m.PJ)
 		}
+	}
+	if gmail {
+		corps = fmt.Sprintf("X-GM-MSGID %d X-GM-THRID %d X-GM-LABELS (%s) ", m.GmMsgID, m.GmMsgID, libelles(m)) + corps
 	}
 	return fmt.Sprintf("* %d FETCH (UID %d RFC822.SIZE %d INTERNALDATE \"%s\" FLAGS (%s) %sBODY[HEADER.FIELDS (FROM SUBJECT TO CC)] {%d}\r\n%s)\r\n",
 		seq, m.UID, m.Taille, m.Date.Format("02-Jan-2006 15:04:05 -0700"), drapeaux(m), corps, len(entetes), entetes)
@@ -343,6 +356,9 @@ func (o *Outlook) capacites() string {
 	}
 	if !o.SansSASLIR {
 		c += " SASL-IR"
+	}
+	if o.Gmail {
+		c += " X-GM-EXT-1"
 	}
 	if o.Capacites != "" {
 		return c + " " + o.Capacites
@@ -615,6 +631,16 @@ func (o *Outlook) servir(conn net.Conn) {
 			rep := o.ecrire(tag, cmd, courant, ecriture)
 			o.mu.Unlock()
 			ecrire(rep)
+		case reRechercheGmail.MatchString(cmd), reGmMsgIDs.MatchString(cmd), reChercherGm.MatchString(cmd):
+			noter(cmd)
+			o.mu.Lock()
+			rep, ok := o.repondreGmail(cmd, courant)
+			o.mu.Unlock()
+			if !ok {
+				ecrire(tag + " BAD Command Error. 12\r\n")
+				continue
+			}
+			ecrire(rep + tag + " OK Success\r\n")
 		case cmd == "UID SEARCH ALL", cmd == "UID FETCH 1:* (UID FLAGS)", reFetchStandard.MatchString(cmd), reStructure.MatchString(cmd), reDebut.MatchString(cmd), reEntetesListe.MatchString(cmd):
 			noter(cmd)
 			o.mu.Lock()
@@ -812,11 +838,54 @@ func (o *Outlook) lire(tag, cmd string, d DossierOutlook) (string, int) {
 			if voulus(m.UID) && d.Malformes[m.UID] {
 				fmt.Fprintf(&s, "* %d FETCH (UID %d RFC822.SIZE %d BODYSTRUCTURE ((\"text\" \"plain\"\r\n", i+1, m.UID, m.Taille)
 			} else if voulus(m.UID) {
-				s.WriteString(fetchOutlook(i+1, m, structure))
+				s.WriteString(fetchOutlook(i+1, m, structure, o.Gmail && strings.Contains(cmd, "X-GM-MSGID")))
 			}
 		}
 	}
 	return s.String() + succes, suiteNormale
+}
+
+// repondreGmail : reponse aux commandes propres a Gmail (X-GM-EXT-1), sous
+// verrou. Recherche par categorie ; identifiants Gmail des messages du dossier
+// ouvert et recherche par identifiant, qu'emploie la mise a la corbeille de
+// Gmail. Faux si le serveur ne joue pas une boite Gmail, ou sans dossier
+// ouvert.
+func (o *Outlook) repondreGmail(cmd, courant string) (string, bool) {
+	if !o.Gmail {
+		return "", false
+	}
+	liste := func(uids []uint32) string {
+		rep := "* SEARCH"
+		for _, u := range uids {
+			rep += " " + strconv.FormatUint(uint64(u), 10)
+		}
+		return rep + "\r\n"
+	}
+	if g := reRechercheGmail.FindStringSubmatch(cmd); g != nil {
+		return liste(o.Categories[g[1]]), true
+	}
+	d, ok := o.dossier(courant)
+	if !ok {
+		return "", false
+	}
+	if g := reGmMsgIDs.FindStringSubmatch(cmd); g != nil {
+		voulus := ensemble(g[1])
+		var s strings.Builder
+		for i, m := range d.Contenu {
+			if voulus(m.UID) {
+				fmt.Fprintf(&s, "* %d FETCH (UID %d X-GM-MSGID %d)\r\n", i+1, m.UID, m.GmMsgID)
+			}
+		}
+		return s.String(), true
+	}
+	gm, _ := strconv.ParseUint(reChercherGm.FindStringSubmatch(cmd)[1], 10, 64)
+	var uids []uint32
+	for _, m := range d.Contenu {
+		if m.GmMsgID == gm {
+			uids = append(uids, m.UID)
+		}
+	}
+	return liste(uids), true
 }
 
 // ecrire repond a la verification d'avant ecriture et aux commandes qui

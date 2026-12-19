@@ -1,7 +1,8 @@
 package app
 
-// Apercu d'un message d'une boite Outlook : son texte et la liste de ses
-// pieces jointes, lus dans la boite au moment ou la personne le demande.
+// Apercu d'un message (boite Outlook, autre messagerie IMAP ou Gmail) : son
+// texte et la liste de ses pieces jointes, lus dans la boite au moment ou la
+// personne le demande.
 // Rien n'est garde (ni dans le cache, ni sur le disque), aucune piece jointe
 // n'est telechargee, et le message n'est pas marque comme lu.
 
@@ -76,11 +77,10 @@ func (a *App) ApercuMessageOutlook(id string, uid uint32) ApercuMessageMS {
 	if err != nil {
 		return echec(synchro.ErreurAutre, err.Error())
 	}
-	c, ok := r.Compte(id)
-	if !ok || !c.ADossiers() {
-		return echec(synchro.ErreurAutre, "compte a dossiers inconnu")
+	compte, ok := r.Vue(id)
+	if !ok {
+		return echec(synchro.ErreurAutre, "compte inconnu")
 	}
-	compte := *c
 	cc, err := a.lecteur(id)
 	if err != nil {
 		return echec(synchro.ErreurAutre, err.Error())

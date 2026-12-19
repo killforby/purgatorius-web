@@ -8,7 +8,9 @@ autres messageries IMAP (Orange, Free, Infomaniak, ou un serveur saisi à la mai
 lecture partout, avec les mêmes actions qu'Outlook quand le serveur désigne lui-même sa
 corbeille (Free).
 
-Le chemin Gmail n'est pas modifié.
+Pour Gmail, la synchro, le Purgatoire et la mise à la corbeille sont ceux du projet
+d'origine, inchangés. Le fork y ajoute des lectures (aperçu, recherche dans le texte,
+désinscription, Newsletters, signalement) : voir « Gmail : ce que le fork ajoute ».
 
 ## Avancement
 
@@ -29,6 +31,8 @@ Le chemin Gmail n'est pas modifié.
 | 13 | Vue Liste sur ordinateur (sélecteur Carte / Liste, mêmes gestes que la carte) ; reconnexion d'une boîte Outlook déjà remplie | faite ; vérifiée ici, la reconnexion confirmée sur une vraie boîte Hotmail |
 | 14 | Publication : dépôt public, première image publiée, soumission aux Community Applications d'Unraid | dépôt public et image 1.0.0 publiée, utilisée sur un vrai serveur Unraid ; la connexion Microsoft avec l'identifiant du fork est confirmée sur une vraie boîte Hotmail ; soumission aux Community Applications à faire |
 | 15 | Relecture de sécurité, version 1.0.1 : limite des essais de connexion refaite, sceau de l'administrateur calculé sur l'empreinte de son mot de passe, Go repris à son dernier correctif à chaque construction de l'image | faite ; vérifiée ici sur le vrai binaire (voir « Relecture de sécurité ») ; l'image n'a pas été construite ici (pas de Docker) |
+| 16 | Gmail au niveau d'Outlook, première livraison : aperçu d'un message, recherche dans le texte, désinscription, écran Newsletters, signalement à Signal Spam ; versions d'essai sous leur propre numéro ; puis liste des libellés et filtre par libellé ; puis spam et corbeille montrés à part | faite (version 1.0.2) ; essayée sur une vraie boîte Gmail au fil des versions d'essai 1 à 3 |
+| 17 | Gmail : vidage du spam et de la corbeille, mise en spam, expéditeurs bloqués | fait (version 1.0.2) ; essayé sur une vraie boîte Gmail avec la version d'essai 4 |
 
 Une boîte Outlook se synchronise, s'explore dans la carte, alimente le Purgatoire, et
 celui-ci se vide dans la corbeille d'Outlook. Tout a été vérifié contre un faux serveur
@@ -106,10 +110,10 @@ ne montrent plus que les messages retenus, et l'envoi au Purgatoire n'emporte qu
   objet, nom et adresse de l'expéditeur, premier destinataire. Sans connexion, au fil de
   la frappe. Casse et accents sont ignorés (« reunion » trouve « Réunion ») ; plusieurs
   mots doivent tous être présents ; un mot peut être un morceau de mot.
-- **Recherche dans le texte des mails**, pour les boîtes Outlook, sur demande (bouton
-  « Chercher aussi dans le texte des mails »). Le cache ne contient pas le texte : c'est
-  le serveur qui cherche (`SEARCH BODY`), dossier par dossier, en lecture seule
-  (`EXAMINE`), sans rien télécharger. Les messages trouvés s'ajoutent à ceux de la
+- **Recherche dans le texte des mails**, sur demande (bouton « Chercher aussi dans le
+  texte des mails »), pour toutes les boîtes. Le cache ne contient pas le texte : c'est
+  le serveur qui cherche (`SEARCH BODY`), dossier par dossier (dans « Tous les
+  messages » pour Gmail), en lecture seule (`EXAMINE`), sans rien télécharger. Les messages trouvés s'ajoutent à ceux de la
   recherche rapide ; ils sont gardés en mémoire seulement, pour les mots cherchés.
 - **Accents** : Outlook.com ne cherche que de l'ASCII (il refuse `CHARSET UTF-8`). Un
   mot accentué lui est donc envoyé sans ses accents, et l'interface le dit. Ce qu'il
@@ -149,8 +153,8 @@ pas Outlook : ni image, ni lien, ni mise en forme.
   seulement, pour ne pas en redemander un à chaque message. Un aperçu demandé pendant
   qu'un autre est en cours l'annule.
 
-Gmail garde son bouton « Ouvrir dans Gmail » ; l'aperçu n'existe que pour les boîtes
-Outlook.
+Gmail garde son bouton « Ouvrir dans Gmail », et a le même aperçu juste dessous (voir
+« Gmail : ce que le fork ajoute »).
 
 ## Boîtes Outlook : écrire dans la boîte
 
@@ -222,7 +226,9 @@ Garde-fous communs :
 Dans la liste des messages d'une boîte Outlook, un clic droit sur une ligne (ou sur une
 sélection) ouvre un menu : afficher le message, envoyer au Purgatoire, mettre en
 indésirables, se désinscrire. Le bouton « Actions » de la barre de sélection ouvre le même
-menu pour les lignes cochées. Les comptes Gmail et la revue du Purgatoire ne l'ont pas.
+menu pour les lignes cochées. La revue du Purgatoire ne l'a pas. Un compte Gmail a ce
+menu sans ce qui écrit dans la boîte dossier par dossier : afficher le message, envoyer
+au Purgatoire, se désinscrire, signaler à Signal Spam.
 
 **Se désinscrire.** Pour chaque expéditeur des messages choisis (20 au plus par fois),
 Purgatorius lit dans son message reçu le plus récent les en-têtes `List-Unsubscribe` et
@@ -502,14 +508,140 @@ corbeille et sait déplacer et supprimer) ou la lecture seule. Un rôle déduit 
 à présenter la boîte (rangement reçus ou envoyés, ordre des dossiers), jamais à y
 écrire. Le même diagnostic va au journal (`purgatorius.log`), où seuls les dossiers reconnus sont nommés.
 
+## Gmail : ce que le fork ajoute
+
+Une boîte Gmail est synchronisée comme dans le projet d'origine : un seul dossier, « Tous
+les messages », où chaque message porte ses libellés et sa catégorie. Le cache range un
+message sous son numéro (UID) dans ce dossier. Les fonctions du fork qui ne font que lire
+la boîte s'appuient sur ce même dossier :
+
+- **Aperçu d'un message** : sous le bouton « Ouvrir dans Gmail », le bouton « Afficher
+  le message », comme pour Outlook (texte seul, liste des pièces jointes, rien de
+  téléchargé ni de marqué comme lu).
+- **Recherche dans le texte des mails** : le bouton « Chercher aussi dans le texte des
+  mails ». Gmail cherche lui-même dans « Tous les messages » ; il cherche par mots
+  entiers, là où la recherche rapide trouve aussi un morceau de mot.
+- **Se désinscrire** et **écran Newsletters** : les en-têtes de désinscription sont lus
+  dans le message reçu le plus récent de chaque expéditeur ; la demande part au site de
+  l'expéditeur, avec les mêmes garde-fous que pour Outlook.
+- **Signalement à Signal Spam** : le message est lu en entier, puis envoyé au service.
+- **Liste des libellés** : dans la colonne de gauche, à la place qu'occupe la liste des
+  dossiers d'une boîte Outlook. Boîte de réception, messages envoyés, brouillons, suivis,
+  importants, puis les libellés de l'utilisateur par nom, et « Sans libellé » pour les
+  messages archivés sans libellé. Chaque ligne donne ce que la carte en montre. Un clic
+  ne garde que les messages du libellé, dans la carte, la liste, la recherche et les
+  envois au Purgatoire ; le fil d'Ariane le dit (« Libellé : Travail ») et porte une
+  croix pour retirer le filtre.
+- **Spam et corbeille** : deux lignes en bas de la liste des libellés, avec leur nombre
+  de messages. Gmail ne les range pas dans « Tous les messages » : ils ont leur propre
+  carte, à part de celle du compte (fil d'Ariane « Spam et corbeille », puis « Spam » ou
+  « Corbeille »). On y affiche un message, on y cherche (recherche rapide et dans le
+  texte) et on y signale à Signal Spam. Rien n'en part au Purgatoire : ni bouton, ni
+  glisser, ni raccourci. Un clic sur un libellé, sur « Tous les messages » ou sur la
+  croix du fil ramène à la carte du compte.
+- **Vider le spam, vider la corbeille** : un bouton sur leur ligne. La carte entre
+  d'abord dans le dossier, puis la fenêtre des boîtes à dossiers montre le nombre de
+  messages, leur taille et les expéditeurs les plus présents. La suppression est
+  définitive ; elle ne part qu'avec le nombre affiché et ne porte que sur ce que la
+  dernière synchronisation a vu.
+- **Mettre en spam** : clic droit sur un message ou bouton « Actions » de la sélection,
+  avec confirmation du nombre. Le message quitte « Tous les messages » pour le spam, où
+  Gmail le garde 30 jours. Proposé aussi à la suite d'un signalement à Signal Spam.
+- **Expéditeurs bloqués** : comme pour Outlook. La liste est tenue par Purgatorius ;
+  après chaque synchronisation réussie, les messages de ces expéditeurs arrivés dans
+  la boîte de réception (libellé `\Inbox`) depuis leur blocage partent au spam, sans
+  confirmation jusqu'au plafond réglé. L'écran Newsletters a son onglet « Bloqués ».
+
+Comment c'est fait :
+
+- La session s'ouvre avec le mot de passe d'application du compte, qui ne part que vers
+  le serveur de Gmail, et le dossier est retrouvé par son attribut `\All` : son nom
+  dépend de la langue du compte et n'est écrit nulle part. S'il est masqué en IMAP dans
+  les réglages de Gmail, l'erreur le dit, comme pour la synchro.
+- Le dossier est ouvert par `EXAMINE` (lecture seule), le contenu demandé par
+  `BODY.PEEK` : rien n'est marqué comme lu. Ni la boîte de réception, ni le spam, ni la
+  corbeille ne sont ouverts.
+- Avant de lire, la numérotation du dossier est comparée à celle de la dernière synchro :
+  si elle a changé, rien n'est lu et l'interface demande de synchroniser.
+- Rien ne change dans le cache d'un compte Gmail existant : pas de nouvelle table, pas
+  de nouvelle synchro à faire. Revenir à une version précédente ne demande rien non plus.
+- Les libellés sont ceux que la synchro d'origine range déjà pour chaque message : la
+  liste et le filtre se lisent dans le cache, sans connexion. Le filtre est un filtre
+  global de plus (`cache.Mots.Libelle`), porté par toutes les demandes avec la
+  recherche : la carte, la liste, le détail, les totaux et l'envoi d'un bloc au
+  Purgatoire comptent donc les mêmes messages. Un bloc envoyé sous un libellé n'emporte
+  que ses messages de ce libellé, et l'envoi est refusé si le nombre affiché n'est plus
+  le bon.
+- Un message qui porte deux libellés compte sous les deux, comme dans Gmail : les
+  nombres de la liste ne s'additionnent pas, et la liste le dit. C'est pourquoi le
+  libellé est un filtre et non un axe de la carte, où chaque message ne peut être que
+  dans un bloc.
+- « Sans libellé » : ni libellé de l'utilisateur, ni boîte de réception, ni messages
+  envoyés, ni brouillons. « Suivi » et « Important » marquent un message sans le ranger.
+- Le spam et la corbeille sont lus comme une petite boîte à dossiers à part, la « vue »
+  du compte : elle n'est enregistrée nulle part, son identifiant est celui du compte
+  suivi de `-rebut`, et elle a son propre cache (`cache/comptes/<id>-rebut/`). La synchro
+  d'origine et le cache du compte ne changent donc pas, et tout ce qui lit une boîte à
+  dossiers (carte, liste, aperçu, recherche, signalement) s'y applique tel quel.
+- La vue ne lit que les deux dossiers que le serveur désigne lui-même par `\Junk` et
+  `\Trash` : jamais un dossier reconnu à son nom, qui dépend de la langue du compte et
+  qu'un libellé de l'utilisateur peut porter aussi. Si Gmail n'en montre aucun en IMAP,
+  l'interface dit où le régler dans Gmail (Paramètres, Libellés, « Afficher en IMAP »).
+- Sa session s'ouvre comme celle de la synchro du compte (`LOGIN`, mot de passe
+  d'application), vers le serveur de Gmail seulement, et ses dossiers par `EXAMINE`.
+- Elle est synchronisée à la suite de chaque synchro réussie du compte, et après une mise
+  à la corbeille depuis le Purgatoire. Un échec de sa synchro ne touche pas le compte.
+- La vue n'est pas un compte : ce qui gère les comptes (compte actif, renommage, mot de
+  passe, suppression) ne la connaît pas, et ce qui écrit dans une boîte la refuse avant
+  toute connexion, à l'exception de ses deux vidages (voir plus bas). Elle est supprimée
+  avec son compte, données comprises, et ce qui y est fait (un signalement, un vidage)
+  est noté à l'historique du compte.
+- Revenir à une version précédente ne demande rien : elle ne connaît pas le dossier de
+  la vue et le laisse en place, sans le lire.
+
+Comment les écritures sont faites :
+
+- La mise en spam est le déplacement vérifié de la mise à la corbeille d'origine
+  (`synchro/corbeille.go`), vers une autre destination : le dossier que le serveur
+  désigne par `\Junk`, jamais un dossier reconnu à son nom. Mêmes contrôles : numérotation
+  de la boîte, chaque message reconnu par son `X-GM-MSGID` avant le premier déplacement,
+  lots rejoués puis coupés sur un refus. Les messages partis sortent aussitôt du cache.
+- Les vidages se font dans la vue, par les vidages des boîtes à dossiers (drapeau
+  `\Deleted` puis `UID EXPUNGE` sur les seuls messages vérifiés), dans le seul dossier
+  que le serveur désigne par `\Junk` ou `\Trash`. Ce sont les deux seules écritures
+  ouvertes à la vue : toute autre y est refusée avant toute connexion.
+- Après une écriture dans le compte (corbeille du Purgatoire, mise en spam), la vue est
+  relue : les nombres des lignes « Spam » et « Corbeille » suivent.
+- La mise à la corbeille passe toujours par le Purgatoire, comme dans le projet
+  d'origine.
+
+Limites :
+
+- Le spam et la corbeille ont leur carte à part : la carte du compte ne les compte pas,
+  et une recherche faite dans l'une ne cherche pas dans l'autre.
+- Leurs nombres, dans la liste des libellés, sont ceux de leur dernière synchronisation
+  et ne suivent pas les filtres de la carte du compte.
+- Avant la première synchronisation qui suit la mise à jour, les deux lignes sont là
+  sans nombre (« pas encore lu »).
+- Un libellé vide n'est pas dans la liste : elle ne connaît les libellés que par les
+  messages qui les portent.
+- Aperçu, recherche dans le texte, désinscription, Newsletters et signalement : vérifiés
+  ici sur une fausse boîte Gmail (tests automatiques et parcours dans un vrai
+  navigateur), puis essayés sur une vraie boîte avec la version d'essai 1. La liste des
+  libellés, le spam et la corbeille ont été vus sur cette boîte avec la version
+  d'essai 3 (libellés et corbeille comptés, aperçu d'un message).
+- La mise en spam d'un message, le vidage du spam, le vidage de la corbeille et le
+  blocage d'un expéditeur ont été essayés sur cette boîte avec la version d'essai 4,
+  après l'avoir été sur la fausse boîte. Le déplacement automatique des messages d'un
+  expéditeur bloqué, après une synchronisation, n'a été suivi que sur la fausse boîte.
+
 ## Signalement à Signal Spam
 
 [Signal Spam](https://www.signal-spam.fr) est la plateforme française de signalement des
 courriers indésirables et frauduleux (hameçonnage compris). Un clic droit sur un message,
-ou le bouton Actions d'une sélection, propose « Signaler à Signal Spam », pour toute boîte
-rangée par dossiers : Outlook, Hotmail, Live et les autres messageries IMAP, même en
-lecture seule (signaler ne fait que lire la boîte). Pas pour Gmail, dont le chemin n'est
-pas modifié.
+ou le bouton Actions d'une sélection, propose « Signaler à Signal Spam », pour toute
+boîte : Outlook, Hotmail, Live, Gmail et les autres messageries IMAP, même en lecture
+seule (signaler ne fait que lire la boîte).
 
 Pourquoi Signal Spam : IMAP n'a aucune commande pour signaler un message à son
 fournisseur. Le bouton « Signaler » d'Outlook.com n'existe que dans l'interface de
@@ -870,6 +1002,11 @@ Ce que le dépôt contient pour être publié :
   session), puis la publie sur `ghcr.io/<propriétaire>/purgatorius-web`, sous le numéro
   de version et sous `latest`. Il se lance à la main (onglet Actions, « Image web »,
   « Run workflow », numéro de version) ou par une étiquette `web-v1.0.0` ;
+- les **versions d'essai** : un numéro suivi de `-essai.N` (par exemple
+  `1.0.3-essai.1`), lancé à la main depuis une branche de travail. L'image est
+  construite et essayée de la même façon, puis publiée sous ce seul numéro : `latest`
+  ne bouge pas, aucune page « Releases » n'est créée et le journal des versions n'a pas
+  besoin d'entrée. Seul un serveur qui demande ce numéro la reçoit ;
 - `CHANGELOG.md` : le journal des versions. Le flux refuse de publier une version qui
   n'y a pas son entrée (titre `## 1.2.3 (date)`), puis, l'image publiée, crée la page
   « Releases » de la version avec le texte de cette entrée et l'étiquette
@@ -1069,7 +1206,9 @@ Les ajouts sont dans des fichiers à part (`internal/microsoft/`, `internal/imap
 `internal/historique/`, `internal/app/historique.go`, `internal/comptes/reglages.go`,
 `internal/generique/`, `internal/imap/motdepasse.go`, `internal/app/imap_generique.go`,
 `internal/signalspam/`, `internal/imap/brut.go`, `internal/synchro/brut_dossiers.go`,
-`internal/app/signalement.go`, `frontend/src/composants/SignalementMessages.vue`,
+`internal/app/signalement.go`, `internal/synchro/gmail_lectures_test.go`,
+`internal/app/gmail_lectures_test.go`, `internal/cache/libelles.go`,
+`frontend/src/composants/ListeLibelles.vue`, `frontend/src/composants/SignalementMessages.vue`,
 `frontend/src/composants/ConnexionImap.vue`, `frontend/src/fournisseurs.js`,
 `frontend/src/composants/CorbeilleOutlook.vue`, `frontend/src/composants/ListeDossiers.vue`,
 `frontend/src/composants/ApercuMessage.vue`, `frontend/src/composants/RechercheMessages.vue`,

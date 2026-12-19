@@ -20,6 +20,11 @@ type CiblesDuDossier struct {
 // meme message. Les numeros inconnus sont ignores. Dossiers par nom, messages
 // par UID IMAP.
 func (c *Cache) CiblesParUIDs(uids []uint32) ([]CiblesDuDossier, error) {
+	if tous, ok, err := c.DossierTous(); err != nil {
+		return nil, err
+	} else if ok {
+		return c.ciblesDeTous(tous, uids)
+	}
 	parDossier := map[int64]*CiblesDuDossier{}
 	for debut := 0; debut < len(uids); debut += lotSQL {
 		part := uids[debut:min(debut+lotSQL, len(uids))]
@@ -70,6 +75,48 @@ func (c *Cache) CiblesParUIDs(uids []uint32) ([]CiblesDuDossier, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Dossier.Nom < out[j].Dossier.Nom })
 	return out, nil
+}
+
+// ciblesDeTous : CiblesParUIDs pour une boite Gmail. Tous les messages sont
+// dans son dossier unique, sous leur numero du cache.
+func (c *Cache) ciblesDeTous(tous Dossier, uids []uint32) ([]CiblesDuDossier, error) {
+	l := CiblesDuDossier{Dossier: tous}
+	vus := map[uint32]bool{}
+	for debut := 0; debut < len(uids); debut += lotSQL {
+		part := uids[debut:min(debut+lotSQL, len(uids))]
+		params := make([]any, len(part))
+		for i, u := range part {
+			params[i] = u
+		}
+		marques := strings.TrimSuffix(strings.Repeat("?,", len(part)), ",")
+		rows, err := c.db.Query(`SELECT uid, gm_msgid, taille, date FROM messages
+			WHERE uid IN (`+marques+`) AND gm_msgid <> 0`, params...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var x CibleDossier
+			if err := rows.Scan(&x.UID, &x.GmMsgID, &x.Taille, &x.Date); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if x.UIDIMAP = x.UID; !vus[x.UID] {
+				vus[x.UID] = true
+				l.Cibles = append(l.Cibles, x)
+			}
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if len(l.Cibles) == 0 {
+		return []CiblesDuDossier{}, nil
+	}
+	sort.Slice(l.Cibles, func(i, j int) bool { return l.Cibles[i].UIDIMAP < l.Cibles[j].UIDIMAP })
+	return []CiblesDuDossier{l}, nil
 }
 
 // ExpediteurChoisi : un expediteur de messages choisis.

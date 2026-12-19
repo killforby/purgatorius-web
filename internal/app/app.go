@@ -124,11 +124,15 @@ func (a *App) verifierCompte(id string) error {
 	if a.suppressions[id] {
 		return errSuppression
 	}
+	// La vue « spam et corbeille » d'un compte Gmail vit et meurt avec lui.
+	if parent, ok := comptes.ParentRebut(id); ok && a.suppressions[parent] {
+		return errSuppression
+	}
 	r, err := comptes.Lire()
 	if err != nil {
 		return err
 	}
-	if _, ok := r.Compte(id); !ok {
+	if _, ok := r.Vue(id); !ok {
 		return errors.New("compte inconnu")
 	}
 	return nil

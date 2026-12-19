@@ -49,9 +49,12 @@ type aTraiter struct {
 // sessionDossiers ouvre une session authentifiee et lit les dossiers de la
 // boite, avec leur role. Seul point d'entree des ecritures dans une boite a
 // dossiers : une boite en lecture seule est refusee ici, avant toute
-// connexion.
+// connexion. Une boite Gmail aussi, quelles que soient ses options : ces
+// ecritures deplacent des messages de dossier en dossier, et une boite Gmail
+// n'a que « Tous les messages » dans le cache (sa corbeille passe par
+// MettreALaCorbeille).
 func sessionDossiers(ctx context.Context, opt OptionsDossiers) (*imap.Client, []imap.Dossier, error) {
-	if opt.LectureSeule {
+	if opt.LectureSeule || opt.Gmail {
 		return nil, nil, ErrLectureSeule
 	}
 	if err := opt.preparer("ecriture"); err != nil {

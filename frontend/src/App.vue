@@ -3,12 +3,13 @@
 //   aucun compte                  -> accueil
 //   compte actif non synchronise  -> synchro (reprend la ou elle s'est arretee)
 //   sinon                         -> compte
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Etat, ChoisirCompte, NoterActivite } from '../wailsjs/go/app/App';
 import { choisirLangue, choisirSysteme, langueSysteme, t } from './i18n.js';
 import { chargerReglages } from './reglages.js';
 import { lienPerdu, modeWeb } from './web.js';
 import { declarerRetour } from './retour.js';
+import { compteRebut, vueGmail } from './vueGmail.js';
 import Administration from './composants/Administration.vue';
 import Accueil from './ecrans/Accueil.vue';
 import Profil from './ecrans/Profil.vue';
@@ -22,6 +23,14 @@ const ecran = ref('chargement');
 // Ailleurs, c'est la carte qui l'ouvre.
 const administration = ref(false);
 const compteActif = computed(() => etat.value?.comptes.find((c) => c.id === etat.value.actif) || null);
+// Le compte que la carte montre : le compte actif, ou sa vue « spam et
+// corbeille » quand elle est ouverte (compte Gmail, voir vueGmail.js). Un
+// autre compte choisi, la vue se referme.
+const compteCarte = computed(() => {
+  const c = compteActif.value;
+  return c && vueGmail.role && c.fournisseur === 'gmail' ? compteRebut(c) : c;
+});
+watch(() => etat.value?.actif, () => { vueGmail.role = ''; vueGmail.libelleSuivant = ''; });
 
 async function recharger() {
   etat.value = await Etat();
@@ -127,7 +136,7 @@ declarerRetour(
   <Profil v-else-if="ecran === 'profil'" :reconnexion="reconnexion" @cree="apresCreation" @annuler="annulerProfil" />
   <Synchro v-else-if="ecran === 'synchro' && compteActif" :key="compteActif.id" :compte="compteActif" :etat="etat" @terminee="apresSynchro"
     @retour="ecran = 'compte'" @choisir="choisir" @recharger="recharger" @supprime="actualiser" @ajouter="ajouter" @reconnecter="reconnecter" />
-  <Carte v-else-if="ecran === 'compte' && compteActif" :etat="etat" :compte="compteActif"
+  <Carte v-else-if="ecran === 'compte' && compteActif" :etat="etat" :compte="compteCarte"
     @choisir="choisir" @ajouter="ajouter" @reconnecter="reconnecter" @synchroniser="ecran = 'synchro'" @recharger="actualiser" />
   <!-- Version web : le serveur ne repond plus (le lien se retablit seul). -->
   <p v-if="lienPerdu" class="lien-perdu" role="status">{{ t('web.lienPerdu') }}</p>

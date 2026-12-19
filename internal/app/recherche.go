@@ -93,14 +93,14 @@ func (a *App) joindreRecherche(id string, m *cache.Mots) {
 }
 
 // TotauxRecherche compte ce que la recherche retient sous les filtres de la
-// carte.
-func (a *App) TotauxRecherche(id, boite, lecture, recherche string) (TotauxRecherche, error) {
+// carte (boite, lecture et, pour une boite Gmail, libelle).
+func (a *App) TotauxRecherche(id, boite, lecture, recherche, libelle string) (TotauxRecherche, error) {
 	var t TotauxRecherche
 	c, err := a.lecteur(id)
 	if err != nil {
 		return t, err
 	}
-	m := cache.Mots{Recherche: recherche}
+	m := cache.Mots{Recherche: recherche, Libelle: libelle}
 	if t.RapideNombre, t.RapideTaille, err = c.Total(boite, lecture, m); err != nil {
 		return t, err
 	}
@@ -136,11 +136,10 @@ func (a *App) RechercherTexteOutlook(id, recherche string) ResultatRechercheText
 	if err != nil {
 		return echec(synchro.ErreurAutre, err.Error())
 	}
-	c, ok := r.Compte(id)
-	if !ok || !c.ADossiers() {
-		return echec(synchro.ErreurAutre, "compte a dossiers inconnu")
+	compte, ok := r.Vue(id)
+	if !ok {
+		return echec(synchro.ErreurAutre, "compte inconnu")
 	}
-	compte := *c
 	cc, err := a.lecteur(id)
 	if err != nil {
 		return echec(synchro.ErreurAutre, err.Error())

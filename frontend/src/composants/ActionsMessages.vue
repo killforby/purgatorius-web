@@ -250,15 +250,15 @@ onBeforeUnmount(() => {
 <template>
   <div class="voile" @pointerdown.self="fermer">
     <div ref="boite" class="fenetre" role="dialog" aria-modal="true" aria-labelledby="titre-actions" tabindex="-1" :aria-busy="occupe">
-      <h2 id="titre-actions">{{ t(type === 'indesirables' ? 'actions.indesirables.titre' : type === 'blocage' ? 'blocages.titre' : 'actions.desinscription.titre') }}</h2>
+      <h2 id="titre-actions">{{ tf(type === 'indesirables' ? 'actions.indesirables.titre' : type === 'blocage' ? 'blocages.titre' : 'actions.desinscription.titre') }}</h2>
 
       <!-- Courrier indesirable -->
       <template v-if="type === 'indesirables'">
         <div class="contenu">
         <p v-if="etat === 'chargement'" class="aide" role="status">{{ t('actions.lecture') }}</p>
         <template v-else-if="apercu && etat === 'pret'">
-          <p v-if="apercu.nombre" class="question">{{ t(apercu.nombre > 1 ? 'actions.indesirables.question' : 'actions.indesirables.question1', { n: fmtNombre(apercu.nombre), taille: fmtTaille(apercu.taille) }) }}</p>
-          <p v-else class="question">{{ t('actions.indesirables.rien') }}</p>
+          <p v-if="apercu.nombre" class="question">{{ tf(apercu.nombre > 1 ? 'actions.indesirables.question' : 'actions.indesirables.question1', { n: fmtNombre(apercu.nombre), taille: fmtTaille(apercu.taille) }) }}</p>
+          <p v-else class="question">{{ tf('actions.indesirables.rien') }}</p>
           <ul class="notes">
             <li v-if="apercu.deja">{{ t(apercu.deja > 1 ? 'actions.indesirables.deja' : 'actions.indesirables.deja1', { n: fmtNombre(apercu.deja) }) }}</li>
             <li v-if="apercu.fixes">{{ t(apercu.fixes > 1 ? 'actions.indesirables.fixes' : 'actions.indesirables.fixes1', { n: fmtNombre(apercu.fixes) }) }}</li>
@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
         </template>
         <p v-else-if="etat === 'encours'" class="aide" role="status">{{ texteAvancement }}</p>
         <template v-else-if="etat === 'fait' && bilan">
-          <p class="question" role="status">{{ t(bilan.deplaces > 1 ? 'actions.indesirables.fait' : bilan.deplaces ? 'actions.indesirables.fait1' : 'actions.indesirables.fait0', { n: fmtNombre(bilan.deplaces), taille: fmtTaille(bilan.taille) }) }}</p>
+          <p class="question" role="status">{{ tf(bilan.deplaces > 1 ? 'actions.indesirables.fait' : bilan.deplaces ? 'actions.indesirables.fait1' : 'actions.indesirables.fait0', { n: fmtNombre(bilan.deplaces), taille: fmtTaille(bilan.taille) }) }}</p>
           <ul class="notes">
             <li v-if="bilan.absents">{{ t('actions.indesirables.absents', { n: fmtNombre(bilan.absents) }) }}</li>
             <li v-if="bilan.ambigus">{{ t('corbeille.ambigusMs', { n: fmtNombre(bilan.ambigus) }) }}</li>
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="boutons">
           <button type="button" class="btn btn-secondaire" :disabled="occupe" @click="fermer">{{ t(etat === 'fait' || !apercu?.nombre ? 'actions.fermer' : 'actions.annuler') }}</button>
-          <button v-if="etat === 'pret' && apercu?.nombre" type="button" class="btn btn-principal" @click="deplacer">{{ t('actions.indesirables.confirmer') }}</button>
+          <button v-if="etat === 'pret' && apercu?.nombre" type="button" class="btn btn-principal" @click="deplacer">{{ tf('actions.indesirables.confirmer') }}</button>
         </div>
       </template>
 
@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
             </li>
           </ul>
           <p v-if="autres" class="aide">{{ t(autres > 1 ? 'actions.desinscription.autres' : 'actions.desinscription.autres1', { n: fmtNombre(autres) }) }}</p>
-          <p v-if="cochees.length" class="aide">{{ t('actions.desinscription.avertissement') }}</p>
+          <p v-if="cochees.length" class="aide">{{ tf('actions.desinscription.avertissement') }}</p>
         </template>
         <p v-if="etat === 'encours'" class="aide" role="status">{{ t('actions.desinscription.encours') }}</p>
         <p v-if="erreur" class="erreur" role="alert">{{ erreur }}</p>

@@ -10,6 +10,13 @@ name: Image web
 # numero de version) ou par une etiquette web-v* (ex : web-v1.0.0). Les
 # etiquettes v* restent celles de l'application de bureau (release.yml).
 #
+# Version d'essai : un numero suivi de « -essai.N » (ex : 1.0.3-essai.1), en
+# general lance a la main depuis une branche de travail. L'image est construite
+# et essayee de la meme facon, puis publiee sous ce seul numero : « latest »
+# ne bouge pas, aucune page « Releases » n'est creee, et le journal des
+# versions n'a pas besoin d'entree. Elle ne sert qu'a qui la demande par son
+# numero.
+#
 # Securite, comme release.yml : le job de construction execute du code tiers
 # (dependances npm, outils Go) et n'a que la lecture du depot ; il passe l'image
 # par artefact. Seul le job de publication, qui ne fait que charger cette image
@@ -27,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Numero de version (ex : 1.0.0)"
+        description: "Numero de version (ex : 1.0.0 ; version d'essai : 1.0.3-essai.1)"
         required: true
         type: string
 
@@ -41,6 +48,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
+      essai: ${{ steps.version.outputs.essai }}
     steps:
       # Actions designees par l'empreinte de leur commit (voir ci.yml).
       - name: Checkout
@@ -48,22 +56,28 @@ jobs:
         with:
           persist-credentials: false
 
-      # Le numero devient une etiquette d'image : chiffres et points seulement.
+      # Le numero devient une etiquette d'image : chiffres et points seulement,
+      # suivis de « -essai.N » pour une version d'essai.
       - name: Numero de version
         id: version
         env:
           SAISIE: ${{ inputs.version }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then v="$SAISIE"; else v="${GITHUB_REF_NAME#web-v}"; fi
-          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
-            echo "Numero de version invalide : '$v' (attendu : 1.0.0)"
+          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,2}(-essai\.[0-9]+)?$ ]]; then
+            echo "Numero de version invalide : '$v' (attendu : 1.0.0, ou 1.0.3-essai.1 pour une version d'essai)"
             exit 1
           fi
+          essai=non
+          if [[ "$v" == *-essai.* ]]; then essai=oui; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "essai=$essai" >> "$GITHUB_OUTPUT"
 
       # Pas de version sans notes : le journal des versions doit avoir son
-      # entree, que le dernier job reprend pour la page « Releases ».
+      # entree, que le dernier job reprend pour la page « Releases ». Une
+      # version d'essai n'a ni notes ni page.
       - name: Notes de version
+        if: steps.version.outputs.essai != 'oui'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: sh scripts/notes-version.sh "$VERSION" > /dev/null
@@ -144,16 +158,22 @@ jobs:
         env:
           JETON: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.construire.outputs.version }}
+          ESSAI: ${{ needs.construire.outputs.essai }}
         run: |
           image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/purgatorius-web"
           gunzip -c image.tar.gz | docker load
           printf '%s' "$JETON" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag purgatorius-web:essai "$image:$VERSION"
-          docker tag purgatorius-web:essai "$image:latest"
           docker push "$image:$VERSION"
-          docker push "$image:latest"
+          if [ "$ESSAI" = oui ]; then
+            # Version d'essai : sous son seul numero, « latest » ne bouge pas.
+            echo "Version d'essai publiee : $image:$VERSION (« latest » n'a pas bouge)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            docker tag purgatorius-web:essai "$image:latest"
+            docker push "$image:latest"
+            echo "Image publiee : $image:$VERSION (et :latest)" >> "$GITHUB_STEP_SUMMARY"
+          fi
           docker logout ghcr.io
-          echo "Image publiee : $image:$VERSION (et :latest)" >> "$GITHUB_STEP_SUMMARY"
 
   # Page « Releases » de la version publiee : l'etiquette web-v<version>, posee
   # sur le commit qui a donne l'image, et les notes du journal des versions.
@@ -164,6 +184,8 @@ jobs:
   annoncer:
     name: page Releases
     needs: [construire, publier]
+    # Pas de page pour une version d'essai.
+    if: needs.construire.outputs.essai != 'oui'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

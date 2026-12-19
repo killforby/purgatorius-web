@@ -57,7 +57,7 @@ func (a *App) ApercuVidageCorbeilleOutlook(id string) (ApercuVidageIndesirables,
 // dossiers d'un role (corbeille ou courrier indesirable), d'apres le cache.
 func (a *App) apercuVidage(id, role string) (ApercuVidageIndesirables, error) {
 	ap := ApercuVidageIndesirables{Expediteurs: []ExpediteurIndesirable{}}
-	if _, err := compteOutlook(id); err != nil {
+	if _, err := compteAVider(id); err != nil {
 		return ap, err
 	}
 	c, err := a.lecteur(id)

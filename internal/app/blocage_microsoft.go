@@ -13,7 +13,6 @@ package app
 // journal et annoncee a l'ecran (EvBlocages).
 
 import (
-	"context"
 	"errors"
 	"log"
 	"time"
@@ -56,19 +55,36 @@ type ResultatBlocages struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// compteOutlook rend le compte s'il existe et que les ecritures par dossier
-// y sont ouvertes : une boite Outlook, ou une boite IMAP generique dont le
-// serveur les permet (ecrituresOuvertes).
+// compteOutlook rend le compte s'il existe et que la mise en indesirables et
+// les expediteurs bloques y sont proposes : une boite Outlook, une boite IMAP
+// generique dont le serveur permet les ecritures, ou une boite Gmail
+// (blocagesOuverts).
 func compteOutlook(id string) (comptes.Compte, error) {
 	r, err := comptes.Lire()
 	if err != nil {
 		return comptes.Compte{}, err
 	}
 	c, ok := r.Compte(id)
-	if !ok || !ecrituresOuvertes(*c) {
+	if !ok || !blocagesOuverts(*c) {
 		return comptes.Compte{}, errors.New("compte Microsoft inconnu")
 	}
 	return *c, nil
+}
+
+// compteAVider rend le compte dont un dossier peut etre vide : une boite a
+// dossiers ou les ecritures sont ouvertes, ou la vue « spam et corbeille »
+// d'un compte Gmail. Pas une boite Gmail elle-meme : son spam et sa corbeille
+// ne sont pas dans son cache.
+func compteAVider(id string) (comptes.Compte, error) {
+	r, err := comptes.Lire()
+	if err != nil {
+		return comptes.Compte{}, err
+	}
+	c, ok := r.Vue(id)
+	if !ok || !(c.Rebut || ecrituresOuvertes(c)) {
+		return comptes.Compte{}, errors.New("compte Microsoft inconnu")
+	}
+	return c, nil
 }
 
 // LigneBlocage : un expediteur des messages choisis, avant de le bloquer.
@@ -262,6 +278,7 @@ func (a *App) oublierBlocages(id string) {
 // deplacement est celui de MettreEnIndesirablesOutlook : chaque message est
 // verifie sur le serveur, rien n'est supprime.
 func (a *App) appliquerBlocages(id string, confirme bool) ResultatBlocages {
+	// (Boite Gmail : le courrier indesirable est son spam.)
 	res := ResultatBlocages{Compte: id}
 	echec := func(code, detail string) ResultatBlocages {
 		res.Code, res.Detail = code, detail
@@ -296,14 +313,16 @@ func (a *App) appliquerBlocages(id string, confirme bool) ResultatBlocages {
 		parAdresse[l.Adresse] = len(l.UIDs)
 	}
 	// La synchro de rattrapage que l'ecriture lance n'appliquera pas les
-	// blocages une seconde fois.
-	a.mu.Lock()
-	a.blocageFait[id] = true
-	a.mu.Unlock()
-	r := a.ecrireOutlook(id, total, actionBlocage, func(ctx context.Context, cc *cache.Cache, opt synchro.OptionsDossiers, rappel func(string, int, int)) (synchro.BilanCorbeille, error) {
-		return synchro.MettreEnIndesirablesDossiers(ctx, cc, opt, uids, total, rappel)
-	})
-	if r.Deplaces+r.Absents == 0 {
+	// blocages une seconde fois. Une boite Gmail n'en a pas : ses messages
+	// partis sortent du cache pendant l'ecriture.
+	rattrapage := !estGmail(id)
+	if rattrapage {
+		a.mu.Lock()
+		a.blocageFait[id] = true
+		a.mu.Unlock()
+	}
+	r := a.mettreEnIndesirables(id, uids, total, actionBlocage)
+	if rattrapage && r.Deplaces+r.Absents == 0 {
 		// Rien n'a bouge : pas de synchro de rattrapage a ignorer.
 		a.mu.Lock()
 		delete(a.blocageFait, id)

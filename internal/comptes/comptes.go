@@ -62,6 +62,11 @@ type Compte struct {
 	// supprimer des messages precis), d'apres la derniere synchro. Faux : la
 	// boite reste en lecture seule. Sans objet pour Gmail et Outlook.
 	Ecritures bool `json:"ecritures,omitempty"`
+	// Rebut, Parent : vue « spam et corbeille » d'un compte Gmail (Registre.Vue),
+	// jamais enregistree. Parent : le compte Gmail dont elle derive, qui
+	// detient le mot de passe d'application.
+	Rebut  bool   `json:"-"`
+	Parent string `json:"-"`
 }
 
 // Fournisseur de la boite, deduit du mode de connexion (un compte d'avant
@@ -109,7 +114,7 @@ type Registre struct {
 	SignalSpam string `json:"signal_spam,omitempty"`
 }
 
-// Compte renvoie le compte d'identifiant id.
+// Compte renvoie le compte d'identifiant id, tel qu'il est enregistre.
 func (r *Registre) Compte(id string) (*Compte, bool) {
 	for i := range r.Comptes {
 		if r.Comptes[i].ID == id {
@@ -117,6 +122,54 @@ func (r *Registre) Compte(id string) (*Compte, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Vue « spam et corbeille » d'un compte Gmail. Gmail ne range pas son spam et
+// sa corbeille dans « Tous les messages » : ils se lisent a part, dans les deux
+// dossiers que le serveur designe. L'application les traite comme une petite
+// boite a dossiers en lecture seule, sur le serveur de Gmail, avec le mot de
+// passe d'application du compte : un compte derive, que rien n'enregistre,
+// dont l'identifiant est celui du compte Gmail suivi de SuffixeRebut. Son
+// cache est a part ; celui du compte Gmail n'en sait rien.
+const (
+	SuffixeRebut = "-rebut"
+	// HoteRebut : serveur IMAP de Gmail (imap.HoteGmail).
+	HoteRebut = "imap.gmail.com"
+)
+
+// IDRebut : identifiant de la vue « spam et corbeille » du compte Gmail id.
+func IDRebut(id string) string { return id + SuffixeRebut }
+
+// ParentRebut : le compte dont id serait la vue « spam et corbeille ». ok vaut
+// faux si id n'a pas la forme d'une telle vue.
+func ParentRebut(id string) (parent string, ok bool) {
+	parent, ok = strings.CutSuffix(id, SuffixeRebut)
+	return parent, ok && parent != ""
+}
+
+// Vue rend le compte id tel que les lectures le voient : un compte enregistre,
+// ou la vue « spam et corbeille » d'un compte Gmail enregistre. Une copie : la
+// modifier ne change rien au registre. Ce qui gere les comptes (ajout,
+// renommage, suppression, compte actif, ecritures) passe par Compte et ne
+// connait donc pas ces vues.
+func (r *Registre) Vue(id string) (Compte, bool) {
+	if c, ok := r.Compte(id); ok {
+		return *c, true
+	}
+	parent, ok := ParentRebut(id)
+	if !ok {
+		return Compte{}, false
+	}
+	c, ok := r.Compte(parent)
+	if !ok || c.Fournisseur() != FournisseurGmail {
+		return Compte{}, false
+	}
+	return Compte{
+		ID: id, Nom: c.Nom, Adresse: c.Adresse, Couleur: c.Couleur, CreeLe: c.CreeLe,
+		SynchroComplete: c.SynchroComplete, DerniereSynchro: c.DerniereSynchro,
+		Mode: ModeMotDePasseIMAP, Hote: HoteRebut, Port: 993,
+		Rebut: true, Parent: parent,
+	}, true
 }
 
 var mu sync.Mutex

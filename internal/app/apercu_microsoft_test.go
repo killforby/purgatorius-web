@@ -279,7 +279,7 @@ func TestApercuMessageMicrosoft(t *testing.T) {
 }
 
 // Un compte Gmail n'a pas d'apercu.
-func TestApercuRefuseGmail(t *testing.T) {
+func TestApercuGmailMessageInconnu(t *testing.T) {
 	a := NewApp()
 	b := &imaptest.Boite{UIDValidity: 1}
 	a.connecterIMAP = func(ctx context.Context) (*imap.Client, error) { return b.Connecter(t), nil }
@@ -288,7 +288,8 @@ func TestApercuRefuseGmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.SupprimerCompte(cv.ID) })
-	if r := a.ApercuMessageOutlook(cv.ID, 1); r.OK || r.Code != synchro.ErreurAutre {
-		t.Fatalf("apercu d'un compte Gmail : %+v", r)
+	// Message inconnu du cache : refuse sans rien demander au serveur.
+	if r := a.ApercuMessageOutlook(cv.ID, 1); r.OK || r.Code != apercuAbsent {
+		t.Fatalf("apercu d'un message inconnu d'un compte Gmail : %+v", r)
 	}
 }

@@ -106,7 +106,11 @@ func LireBruts(ctx context.Context, c *cache.Cache, opt OptionsDossiers, uids []
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		etat, err := cli.Examiner(l.Dossier.Nom)
+		nom, err := nomSurLeServeur(cli, l.Dossier)
+		if err != nil {
+			return echec(err)
+		}
+		etat, err := cli.Examiner(nom)
 		if err != nil {
 			if _, ok := refusServeur(err); !ok {
 				return echec(err)

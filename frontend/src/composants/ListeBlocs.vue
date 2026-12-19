@@ -24,6 +24,7 @@ const props = defineProps({
   choisi: { type: String, default: '' }, // cle du bloc selectionne
   choisis: { type: Array, default: () => [] }, // cles de la selection multiple
   parRang: { type: Boolean, default: false }, // sous-niveau : teintes selon le rang (voir couleurs.js)
+  sansEnvoi: { type: Boolean, default: false }, // rien ne part au Purgatoire d'ici : l'aide n'en parle pas
 });
 const emit = defineEmits(['choisir', 'entrer']);
 
@@ -92,7 +93,7 @@ function cliquerACote(ev) {
       </ul>
       <button v-if="reste" type="button" class="btn btn-secondaire suite" @click="limite += TRANCHE">{{ t('tel.suite', { n: fmtNombre(Math.min(reste, TRANCHE)) }) }}</button>
     </section>
-    <p class="aide">{{ t('liste.aideBlocs', { cmd: nomCommande }) }}</p>
+    <p class="aide">{{ t(sansEnvoi ? 'liste.aideBlocsLecture' : 'liste.aideBlocs', { cmd: nomCommande }) }}</p>
   </div>
 </template>
 

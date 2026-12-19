@@ -5,7 +5,7 @@
 // ou fil d'Ariane : remonter. Le bouton Purgatoire ouvre sa revue a la place
 // de la carte (liste des messages du Purgatoire, bilan a droite).
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { ApercuCorbeilleOutlook, ApercuVidageCorbeilleOutlook, ApercuVidageIndesirablesOutlook, Carte, CorbeilleEnCours, DetailCarte, DossiersOutlook, EnvoyerBlocPurgatoire, EnvoyerPurgatoire, EtatPurgatoire, LancerSynchro, MettreALaCorbeille, MettreALaCorbeilleOutlook, PurgatoireMisDeCote, RetirerPurgatoire, SynchroEnCours, ViderCorbeilleOutlook, ViderPurgatoire } from '../../wailsjs/go/app/App';
+import { ApercuCorbeilleOutlook, ApercuVidageCorbeilleOutlook, ApercuVidageIndesirablesOutlook, Carte, CorbeilleEnCours, DetailCarte, DossiersOutlook, EnvoyerBlocPurgatoire, EnvoyerPurgatoire, EtatPurgatoire, LancerSynchro, LibellesGmail, MettreALaCorbeille, MettreALaCorbeilleOutlook, PurgatoireMisDeCote, RebutGmail, RetirerPurgatoire, SynchroEnCours, ViderCorbeilleOutlook, ViderPurgatoire } from '../../wailsjs/go/app/App';
 import { EventsOn } from '../../wailsjs/runtime/runtime';
 import { synchronises } from '../synchroAuto.js';
 import Logo from '../composants/Logo.vue';
@@ -16,6 +16,7 @@ import PanneauDetail from '../composants/PanneauDetail.vue';
 import BilanPurgatoire from '../composants/BilanPurgatoire.vue';
 import PileAxes from '../composants/PileAxes.vue';
 import ListeDossiers from '../composants/ListeDossiers.vue';
+import ListeLibelles from '../composants/ListeLibelles.vue';
 import RechercheMessages from '../composants/RechercheMessages.vue';
 import MenuContextuel from '../composants/MenuContextuel.vue';
 import ActionsMessages from '../composants/ActionsMessages.vue';
@@ -28,9 +29,9 @@ import { reglages } from '../reglages.js';
 import { horsCorbeille, texteBlocages } from '../blocages.js';
 import { DefinirSynchroAuto } from '../../wailsjs/go/app/App';
 import MenuCompte from '../composants/MenuCompte.vue';
-import { axesPour, libelleDossier, libelleValeur, regrouper, valeurMetrique } from '../axes.js';
+import { axesPour, libelleDossier, libelleGmail, libelleValeur, regrouper, valeurMetrique } from '../axes.js';
 import { texteErreurAction, texteErreurSynchro } from '../erreurs.js';
-import { aDossiers, definirCourant, ecritOutlook, lectureSeule, tf } from '../fournisseurs.js';
+import { aDesinscription, aDossiers, aIndesirables, definirCourant, ecritOutlook, lectureSeule, tf } from '../fournisseurs.js';
 import { couleurBloc, parRang } from '../couleurs.js';
 import { t } from '../i18n.js';
 import { fmtDate, fmtNombre, fmtTaille } from '../format.js';
@@ -39,6 +40,7 @@ import { etroit } from '../ecran.js';
 import { declarerRetour } from '../retour.js';
 import ListeBlocs from '../composants/ListeBlocs.vue';
 import IconePurgatoire from '../composants/IconePurgatoire.vue';
+import { noterRebut, vueGmail } from '../vueGmail.js';
 
 const props = defineProps({ etat: { type: Object, required: true }, compte: { type: Object, required: true } });
 const emit = defineEmits(['choisir', 'ajouter', 'synchroniser', 'recharger', 'reconnecter']);
@@ -59,6 +61,9 @@ const lecture = ref(''); // '' : tous ; 'nonlu' ; 'lu'
 // messages trouves dans le texte des mails (boite Outlook) y sont reunis.
 const recherche = ref('');
 const texte = ref(false);
+// Filtre par libelle (boite Gmail, ListeLibelles) : '' pour aucun. Un filtre
+// global de plus, porte par toutes les demandes avec la recherche.
+const libelle = ref('');
 const versionRecherche = ref(0); // la carte a ete rechargee : le resume de la recherche est recompte
 const menuCompte = ref(''); // compte dont le menu est ouvert
 
@@ -102,7 +107,7 @@ const niveau = ref(null);
 // ont deja change alors que la carte montre encore l'ancien niveau : tout ce
 // qui part d'un bloc affiche (entrer, envoyer, detail) s'appuie sur ce
 // contexte, pas sur l'etat courant.
-let contexte = { chemin: [], boite: '', lecture: '', recherche: '', texte: false };
+let contexte = { chemin: [], boite: '', lecture: '', recherche: '', texte: false, libelle: '' };
 // Le niveau affiche est la racine (« Tous les messages ») : il n'est jamais
 // envoyable en entier.
 const aLaRacine = ref(true);
@@ -134,7 +139,7 @@ let jetonDossiers = 0;
 
 async function chargerDossiers() {
   const n = ++jetonDossiers;
-  if (!aDossiers(props.compte)) { dossiersOutlook.value = []; indesirablesAVider.value = 0; corbeilleAVider.value = 0; return; }
+  if (!aDossiers(props.compte) || props.compte.rebut) { dossiersOutlook.value = []; indesirablesAVider.value = 0; corbeilleAVider.value = 0; return; }
   try {
     const l = await DossiersOutlook(props.compte.id, boite.value, lecture.value, { recherche: recherche.value, texte: texte.value });
     // Les vidages sont des ecritures : seulement pour une boite ou elles
@@ -166,6 +171,107 @@ function ouvrirVidage(role) {
   avis.value = '';
   vidage.value = role === 'corbeille' ? 'corbeille' : 'indesirables';
 }
+// Vider le spam ou la corbeille d'un compte Gmail (bouton de leur ligne, dans
+// la liste des libelles). Le vidage se fait dans leur vue : la carte y entre
+// d'abord, pour montrer ce qui va etre supprime derriere la fenetre.
+function viderRebut(role) {
+  tiroir.value = false;
+  if (corbeille.value) { avis.value = t('erreur.en_cours'); return; }
+  const voulu = role === 'corbeille' ? 'corbeille' : 'indesirables';
+  if (enRebut.value) {
+    vueGmail.role = voulu;
+    ouvrirRebut();
+    ouvrirVidage(voulu);
+    return;
+  }
+  // Le compte montre change (App.vue) : l'observateur du compte ouvre le
+  // dossier puis la fenetre.
+  vueGmail.vidageSuivant = voulu;
+  vueGmail.role = voulu;
+}
+// Liste des libelles du flanc (boite Gmail) : chaque libelle avec ce que la
+// carte en montre sous les autres filtres. Rechargee avec la carte ; vide
+// pour une boite a dossiers.
+const libellesGmail = ref([]);
+// Spam et corbeille du compte Gmail (RebutGmail) : Gmail ne les range pas dans
+// « Tous les messages ». Ils ont leur propre carte, la vue « spam et
+// corbeille » (vueGmail.js) : le compte recu est alors cette vue (rebut), et
+// idGmail reste l'identifiant du compte Gmail lui-meme.
+const rebut = ref(null);
+const enRebut = computed(() => !!props.compte.rebut);
+const idGmail = computed(() => props.compte.parent || (props.compte.fournisseur === 'gmail' ? props.compte.id : ''));
+// Identifiant du compte enregistre (celui de la liste des comptes).
+const idCompte = computed(() => props.compte.parent || props.compte.id);
+let jetonLibelles = 0;
+async function chargerLibelles() {
+  const n = ++jetonLibelles;
+  const id = idGmail.value;
+  if (!id) { libellesGmail.value = []; rebut.value = null; noterRebut(null); return; }
+  try {
+    // Dans la vue, les filtres en place sont ceux du spam et de la
+    // corbeille : les libelles sont comptes sans filtre.
+    const l = enRebut.value
+      ? await LibellesGmail(id, '', '', { recherche: '', texte: false })
+      : await LibellesGmail(id, boite.value, lecture.value, { recherche: recherche.value, texte: texte.value });
+    const r = await RebutGmail(id).catch(() => null);
+    if (n !== jetonLibelles) return;
+    libellesGmail.value = l || [];
+    noterRebut(r);
+    rebut.value = r;
+  } catch (_) { /* la liste est un raccourci : la carte signale deja ses erreurs */ }
+}
+// Celui des deux dossiers que la carte montre ('' a la racine de la vue, ou
+// les deux sont reunis).
+const roleRebutActif = computed(() => {
+  if (!enRebut.value || !dossierActif.value || !rebut.value) return '';
+  if (dossierActif.value === rebut.value.indesirables?.dossier) return 'indesirables';
+  return dossierActif.value === rebut.value.corbeille?.dossier ? 'corbeille' : '';
+});
+// ouvrirRebut : la carte de la vue entre dans le dossier voulu. Son nom sur
+// le serveur n'est connu qu'apres une premiere synchronisation de la vue :
+// d'ici la, la demande attend (rebutAOuvrir).
+let rebutAOuvrir = false;
+function ouvrirRebut() {
+  if (!enRebut.value) { rebutAOuvrir = false; return; }
+  const nom = rebut.value?.[vueGmail.role]?.dossier || '';
+  rebutAOuvrir = !nom;
+  if (nom) allerAuDossier(nom);
+}
+watch(rebut, () => { if (rebutAOuvrir) ouvrirRebut(); });
+// quitterRebut : retour a la carte du compte, sous le libelle voulu ('' pour
+// tous les messages). App.vue rend alors le compte lui-meme a la carte.
+function quitterRebut(libelleVoulu) {
+  vueGmail.libelleSuivant = libelleVoulu || '';
+  vueGmail.role = '';
+}
+// Clic sur « Spam » ou « Corbeille » de la liste des libelles. Un second clic
+// sur celui que la carte montre revient a tous les messages.
+function choisirRebut(role) {
+  tiroir.value = false;
+  if (enRebut.value && roleRebutActif.value === role) { quitterRebut(''); return; }
+  vueGmail.role = role;
+  // Deja dans la vue : seul le dossier change. Sinon le compte montre change
+  // (App.vue), et l'observateur du compte ouvre le dossier.
+  if (enRebut.value) ouvrirRebut();
+}
+// Nom de la racine de la carte : « Tous les messages », ou le libelle qui la
+// filtre (fil d'Ariane, titre du panneau et de la bande).
+const nomRacine = computed(() => {
+  if (enRebut.value) return t('rebut.racine');
+  return libelle.value ? t('libelles.filtre', { nom: libelleGmail(libelle.value) }) : t('carte.tous');
+});
+// Clic sur un libelle de la liste : la carte revient a la racine et ne garde
+// que ses messages ; '' (ou le libelle deja en place) retire le filtre.
+function choisirLibelle(nom) {
+  tiroir.value = false;
+  // Depuis le spam ou la corbeille : retour a la carte du compte.
+  if (enRebut.value) { quitterRebut(nom); return; }
+  const voulu = nom === libelle.value ? '' : nom;
+  chemin.value = [];
+  if (voulu === libelle.value) { charger(); return; }
+  libelle.value = voulu; // l'observateur des filtres recharge la carte
+}
+
 // Dossier dans lequel la carte est entree (axe Dossier en tete de pile).
 const dossierActif = computed(() => (chemin.value[0]?.axe === 'dossier' && chemin.value[0].valeur) || '');
 
@@ -191,12 +297,13 @@ async function charger() {
   const n = ++jeton;
   versionRecherche.value++;
   chargerDossiers();
+  chargerLibelles();
   erreur.value = '';
   choix.value = null;
   memoire.clear();
-  const demande = { chemin: chemin.value, boite: boite.value, lecture: lecture.value, recherche: recherche.value, texte: texte.value };
+  const demande = { chemin: chemin.value, boite: boite.value, lecture: lecture.value, recherche: recherche.value, texte: texte.value, libelle: libelle.value };
   try {
-    const r = await Carte(props.compte.id, { axes: axes.value, chemin: filtres(demande.chemin), metrique: metrique.value, boite: demande.boite, lecture: demande.lecture, recherche: demande.recherche, texte: demande.texte });
+    const r = await Carte(props.compte.id, { axes: axes.value, chemin: filtres(demande.chemin), metrique: metrique.value, boite: demande.boite, lecture: demande.lecture, recherche: demande.recherche, texte: demande.texte, libelle: demande.libelle });
     if (n !== jeton) return;
     niveau.value = r;
     contexte = demande;
@@ -213,7 +320,7 @@ async function charger() {
 // sort s'il y etait deja ; le panneau montre le dernier bloc ajoute.
 function selectionner(n, ajouter = false) {
   if (!n) { choix.value = null; return; }
-  const entree = n.message ? n : { ...n, demande: { chemin: [...filtres(contexte.chemin), filtreDe(n)], boite: contexte.boite, lecture: contexte.lecture, recherche: contexte.recherche, texte: contexte.texte } };
+  const entree = n.message ? n : { ...n, demande: { chemin: [...filtres(contexte.chemin), filtreDe(n)], boite: contexte.boite, lecture: contexte.lecture, recherche: contexte.recherche, texte: contexte.texte, libelle: contexte.libelle } };
   if (!ajouter || !estEnvoyable(entree)) { choix.value = entree; return; }
   const base = selection.value.length ? selection.value : (choix.value && estEnvoyable(choix.value) ? [choix.value] : []);
   const reste = base.filter((e) => e.cle !== n.cle);
@@ -251,7 +358,7 @@ function chargerDetail() {
   const n = ++jetonDetail;
   minuterie = setTimeout(async () => {
     const ch = choix.value;
-    let q = { chemin: filtres(chemin.value), boite: boite.value, lecture: lecture.value, recherche: recherche.value, texte: texte.value };
+    let q = { chemin: filtres(chemin.value), boite: boite.value, lecture: lecture.value, recherche: recherche.value, texte: texte.value, libelle: libelle.value };
     let uid = 0;
     if (ch && ch.message) uid = ch.uid;
     else if (ch?.demande && !(ch.autres && niveau.value.axe === 'message')) q = ch.demande;
@@ -327,16 +434,17 @@ const entreesMenu = computed(() => {
   if (!m) return [];
   const e = [];
   if (m.ligne) e.push({ cle: 'apercu', libelle: t('apercu.afficher') });
-  e.push({ cle: 'purgatoire', libelle: t('purgatoire.envoyer') });
-  // Ce qui ecrit dans la boite ou agit en son nom : seulement pour une
-  // boite ou les ecritures sont ouvertes (Outlook, ou boite IMAP dont le
-  // serveur designe sa corbeille).
-  if (microsoft.value) {
-    e.push({ cle: 'indesirables', libelle: t('actions.indesirables.menu') });
-    e.push({ cle: 'desinscription', libelle: t('actions.desinscription.menu') });
-    e.push({ cle: 'blocage', libelle: t(m.ligne ? 'blocages.menu1' : 'blocages.menu') });
-  }
-  // Signaler ne fait que lire la boite : propose a toute boite a dossiers.
+  // Spam et corbeille d'un compte Gmail : lecture seule, rien ne part au
+  // Purgatoire.
+  if (!enRebut.value) e.push({ cle: 'purgatoire', libelle: t('purgatoire.envoyer') });
+  // Ce qui ecrit dans la boite : seulement pour une boite ou ces ecritures
+  // sont ouvertes (Outlook, boite IMAP dont le serveur designe sa corbeille,
+  // Gmail vers son spam).
+  if (indesirables.value) e.push({ cle: 'indesirables', libelle: tf('actions.indesirables.menu') });
+  // Se desinscrire ne fait que lire la boite.
+  if (desinscription.value) e.push({ cle: 'desinscription', libelle: t('actions.desinscription.menu') });
+  if (indesirables.value) e.push({ cle: 'blocage', libelle: t(m.ligne ? 'blocages.menu1' : 'blocages.menu') });
+  // Signaler ne fait que lire la boite : propose a toute boite.
   e.push({ cle: 'signalement', libelle: t('signalement.menu') });
   return e;
 });
@@ -346,20 +454,19 @@ const titreMenu = computed(() => {
   return m.ligne ? (m.ligne.objet || t('carte.sansObjet')) : t(m.uids.length > 1 ? 'liste.selection' : 'liste.selection1', { n: fmtNombre(m.uids.length) });
 });
 function ouvrirMenu(m) {
-  if (!dossiers.value || revue.value || !m.uids.length) return;
+  if (revue.value || !m.uids.length) return;
   menu.value = m;
 }
 // Raccourcis de la barre du bas (ecran etroit, lignes cochees) : les actions
 // du menu les plus courantes, lancees sans passer par lui.
 const raccourcis = computed(() => {
-  if (!dossiers.value) return [];
   const r = [];
-  if (microsoft.value) r.push({ cle: 'indesirables', libelle: t('tel.barre.indesirables') });
+  if (indesirables.value) r.push({ cle: 'indesirables', libelle: tf('tel.barre.indesirables') });
   r.push({ cle: 'signalement', libelle: t('tel.barre.signalement') });
   return r;
 });
 function agirDirect(cle, uids) {
-  if (!dossiers.value || revue.value || !uids?.length) return;
+  if (revue.value || !uids?.length) return;
   menu.value = { uids, x: 0, y: 0, ligne: null };
   choisirAction(cle);
 }
@@ -403,6 +510,7 @@ const enListe = computed(() => niveau.value?.axe === 'message');
 // Envoyable : le bloc ou le message choisi ; sans choix, le niveau affiche
 // (le bloc dans lequel on est entre), sauf a la racine.
 const envoyable = computed(() => {
+  if (enRebut.value) return false; // spam et corbeille d'un compte Gmail : lecture seule
   if (choix.value) return estEnvoyable(choix.value);
   return !aLaRacine.value && niveau.value?.nombre > 0;
 });
@@ -410,10 +518,14 @@ const envoyable = computed(() => {
 // Boite Outlook : le Purgatoire par dossier et le contenu de la corbeille,
 // pour la mise a la corbeille a cocher et le vidage (null pour Gmail).
 const apercuOutlook = ref(null);
-// microsoft : boite Outlook, la seule boite a dossiers dans laquelle on ecrit.
-// dossiers : boite lue dossier par dossier, Outlook ou IMAP generique.
+// microsoft : boite a dossiers dans laquelle on ecrit (Outlook, ou boite IMAP
+// dont le serveur le permet). desinscription : desinscription et ecran
+// Newsletters proposes (ces boites-la, et Gmail).
 const microsoft = computed(() => ecritOutlook(props.compte));
-const dossiers = computed(() => aDossiers(props.compte));
+const desinscription = computed(() => aDesinscription(props.compte));
+// indesirables : mise en indesirables et expediteurs bloques proposes (ces
+// boites a dossiers, et Gmail vers son spam).
+const indesirables = computed(() => aIndesirables(props.compte));
 // Les composants qui ne recoivent que l'identifiant du compte choisissent
 // leurs textes d'apres le compte affiche.
 watch(() => props.compte, (c) => definirCourant(c), { immediate: true });
@@ -455,7 +567,7 @@ function apresChangement() {
 }
 
 async function envoyerUids(uids) {
-  if (!uids?.length) return;
+  if (!uids?.length || enRebut.value) return;
   try {
     const lot = await EnvoyerPurgatoire(props.compte.id, uids);
     if (!lot.nombre) return;
@@ -467,11 +579,12 @@ async function envoyerUids(uids) {
 // Envoi du bloc choisi (exactement la demande figee a sa selection) ou, sans
 // choix, du niveau affiche (son contexte, jamais la racine).
 async function envoyerChoix() {
+  if (enRebut.value) return;
   if (selection.value.length > 1) { envoyerSelection(); return; }
   const n = choix.value;
   if (!n) {
     if (aLaRacine.value || !niveau.value) return;
-    envoyerBloc({ chemin: filtres(contexte.chemin), boite: contexte.boite, lecture: contexte.lecture, recherche: contexte.recherche, texte: contexte.texte }, niveau.value);
+    envoyerBloc({ chemin: filtres(contexte.chemin), boite: contexte.boite, lecture: contexte.lecture, recherche: contexte.recherche, texte: contexte.texte, libelle: contexte.libelle }, niveau.value);
     return;
   }
   if (n.message) { envoyerUids([n.uid]); return; }
@@ -631,6 +744,8 @@ function terminerCorbeille(id, r, echec, vidage) {
   // Les messages deplaces reapparaissent dans la corbeille a la synchro, deja
   // lancee cote Go : on l'affiche au pied du flanc.
   if (ms && (r.deplaces || r.absents)) relancer(id);
+  // (Compte Gmail : l'application relit sa vue « spam et corbeille », ou les
+  // messages partis sont maintenant ; la liste des libelles suit a sa fin.)
   const morceaux = [];
   const fait = vidage ? 'corbeille.videe' : ms ? 'corbeille.faiteMs' : 'corbeille.faite';
   if (r.deplaces) morceaux.push(tf(r.deplaces > 1 ? fait : fait + '1', { n: fmtNombre(r.deplaces), taille: fmtTaille(r.taille) }));
@@ -683,8 +798,8 @@ function touche(ev) {
 
 watch(choix, chargerDetail);
 watch(axes, () => { chemin.value = []; charger(); });
-watch([metrique, boite, lecture, recherche, texte], charger);
-watch(() => props.compte.id, () => { tiroir.value = false; detailOuvert.value = false; menu.value = null; actions.value = null; signalement.value = null; lettres.value = ''; vidage.value = ''; administration.value = false; ajusterAxes(); chemin.value = []; recherche.value = ''; texte.value = false; envoi.value = null; retrait.value = null; avis.value = ''; corbeille.value = null; charger(); chargerPurgatoire(); verifierMisDeCote(); reprendreCorbeille(); });
+watch([metrique, boite, lecture, recherche, texte, libelle], charger);
+watch(() => props.compte.id, () => { tiroir.value = false; detailOuvert.value = false; menu.value = null; actions.value = null; signalement.value = null; lettres.value = ''; vidage.value = enRebut.value ? vueGmail.vidageSuivant : ''; vueGmail.vidageSuivant = ''; administration.value = false; ajusterAxes(); chemin.value = []; recherche.value = ''; texte.value = false; libelle.value = enRebut.value ? '' : vueGmail.libelleSuivant; vueGmail.libelleSuivant = ''; revue.value = revue.value && !enRebut.value; envoi.value = null; retrait.value = null; avis.value = ''; corbeille.value = null; charger(); chargerPurgatoire(); verifierMisDeCote(); reprendreCorbeille(); ouvrirRebut(); });
 watch(chemin, () => { envoi.value = null; });
 // Ecran etroit : un avis ou une erreur s'affiche au-dessus de la carte ; le
 // detail en plein ecran s'efface pour le laisser voir.
@@ -739,9 +854,15 @@ function ecouterSynchro() {
     if (texte && (!lettres.value || ev.enAttente)) avis.value = texte;
   }));
   desabonnements.push(EventsOn('synchro:terminee', (ev) => {
+    // Le spam et la corbeille du compte Gmail affiche viennent d'etre relus
+    // (a la suite de sa synchro) : leurs nombres, dans la liste des libelles.
+    if (!enRebut.value && idGmail.value && ev.compte === idGmail.value + '-rebut') { chargerLibelles(); return; }
     if (!pourMoi(ev)) return;
     fond.value = null;
     if (ev.lus || ev.supprimes || ev.actualises) apresChangement();
+    // Premiere lecture d'un spam et d'une corbeille vides : rien n'a change,
+    // mais leurs noms sont maintenant connus.
+    else if (enRebut.value) chargerLibelles();
     emit('recharger'); // date de derniere synchro
   }));
   desabonnements.push(EventsOn('synchro:erreur', (ev) => {
@@ -794,6 +915,7 @@ onMounted(() => {
   chargerPurgatoire();
   verifierMisDeCote();
   reprendreCorbeille();
+  ouvrirRebut(); // ecran retrouve alors que la vue « spam et corbeille » est ouverte
   window.addEventListener('keydown', touche);
   ecouterSynchro();
   synchroAuto();
@@ -818,7 +940,7 @@ const teinteDetail = computed(() => {
 
 const titreDetail = computed(() => {
   if (choix.value) return libelleValeur(niveau.value.axe, choix.value);
-  return chemin.value.length ? chemin.value[chemin.value.length - 1].libelle : t('carte.tous');
+  return chemin.value.length ? chemin.value[chemin.value.length - 1].libelle : nomRacine.value;
 });
 const sousTitreDetail = computed(() => {
   if (!choix.value) return t('detail.niveau');
@@ -847,8 +969,8 @@ const part = computed(() => {
       </div>
       <section>
         <h2>{{ t('compte.comptes') }}</h2>
-        <div v-for="c in etat.comptes" :key="c.id" class="rangee" :class="{ actif: c.id === compte.id }" @contextmenu.prevent="menuCompte = c.id">
-          <button type="button" class="ligne-compte" :aria-pressed="c.id === compte.id" @click="tiroir = false; $emit('choisir', c.id)">
+        <div v-for="c in etat.comptes" :key="c.id" class="rangee" :class="{ actif: c.id === idCompte }" @contextmenu.prevent="menuCompte = c.id">
+          <button type="button" class="ligne-compte" :aria-pressed="c.id === idCompte" @click="tiroir = false; $emit('choisir', c.id)">
             <span class="point" :style="{ background: c.couleur }" aria-hidden="true" />
             <span class="textes"><span class="nom">{{ c.nom }}</span><span class="adresse">{{ c.adresse }}</span></span>
           </button>
@@ -863,8 +985,10 @@ const part = computed(() => {
         </button>
       </section>
       <ListeDossiers v-if="!revue && dossiersOutlook.length" :lignes="dossiersOutlook" :actif="dossierActif" :vidable="indesirablesAVider" :vidable-corbeille="corbeilleAVider" @choisir="allerAuDossier" @vider="ouvrirVidage" />
-      <p v-if="!revue && lectureSeule(compte)" class="lecture-seule">{{ t('imap.lectureSeule') }}</p>
-      <section v-if="!revue && microsoft">
+      <ListeLibelles v-if="!revue && libellesGmail.length" :lignes="libellesGmail" :actif="libelle" :rebut="rebut" :role="roleRebutActif" :ailleurs="enRebut" @choisir="choisirLibelle" @rebut="choisirRebut" @vider="viderRebut" />
+      <p v-if="!revue && enRebut" class="lecture-seule">{{ t('rebut.note') }}</p>
+      <p v-else-if="!revue && lectureSeule(compte)" class="lecture-seule">{{ t('imap.lectureSeule') }}</p>
+      <section v-if="!revue && desinscription">
         <button type="button" class="ajouter" aria-haspopup="dialog" @click="tiroir = false; lettres = 'expediteurs'">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 8l9 6 9-6" /></svg>
           {{ t('lettres.titre') }}
@@ -934,7 +1058,10 @@ const part = computed(() => {
             <h1>{{ t('purgatoire.titre') }}</h1>
           </div>
           <nav v-else class="ariane" :aria-label="t('carte.ariane')">
-            <button type="button" :class="{ courant: !chemin.length }" :aria-current="chemin.length ? undefined : 'location'" :disabled="!chemin.length && !choix" @click="remonter(0)">{{ t('carte.tous') }}</button>
+            <button type="button" :class="{ courant: !chemin.length }" :aria-current="chemin.length ? undefined : 'location'" :disabled="!chemin.length && !choix" @click="remonter(0)">{{ nomRacine }}</button>
+            <button v-if="libelle || enRebut" type="button" class="retirer-libelle" :aria-label="t(enRebut ? 'rebut.quitter' : 'libelles.retirer')" :title="t(enRebut ? 'rebut.quitter' : 'libelles.retirer')" @click="choisirLibelle('')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
             <template v-for="(f, i) in chemin" :key="i">
               <span aria-hidden="true" class="sep">›</span>
               <button type="button" :class="{ courant: i === chemin.length - 1 }" :aria-current="i === chemin.length - 1 ? 'location' : undefined" :disabled="i === chemin.length - 1 && !choix" @click="remonter(i + 1)">{{ f.libelle }}</button>
@@ -951,14 +1078,14 @@ const part = computed(() => {
           <button type="button" class="annuler" @click="annulerEnvoi">{{ t('purgatoire.annuler') }}</button>
         </span>
         <span class="droite">
-          <BoutonPurgatoire :etat="etatPurgatoire" :actif="revue" @deposer="envoyerUids" @ouvrir="basculerRevue" />
+          <BoutonPurgatoire v-if="!enRebut" :etat="etatPurgatoire" :actif="revue" @deposer="envoyerUids" @ouvrir="basculerRevue" />
           <button v-if="!etroit" type="button" class="bascule" aria-controls="detail" :aria-expanded="detailVisible" :aria-label="t(detailVisible ? 'panneaux.masquerDetail' : 'panneaux.afficherDetail')" :title="t(detailVisible ? 'panneaux.masquerDetail' : 'panneaux.afficherDetail')" @click="detailVisible = !detailVisible">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" /><path v-if="detailVisible" d="M17.5 8h1M17.5 11h1M17.5 14h1" stroke-linecap="round" /></svg>
           </button>
         </span>
       </div>
       <div v-if="!revue" class="rang-recherche">
-        <RechercheMessages v-model="recherche" v-model:texte="texte" :compte-id="compte.id" :microsoft="dossiers" :boite="boite" :lecture="lecture"
+        <RechercheMessages v-model="recherche" v-model:texte="texte" :compte-id="compte.id" microsoft :boite="boite" :lecture="lecture" :libelle="libelle"
           :version="versionRecherche" :ailleurs="chemin.length > 0" @racine="remonter(0)" />
         <!-- Ecran large : les memes blocs, en carte ou en liste. Ici plutot que
              dans la barre du haut, qui n'a pas la place dans une fenetre etroite. -->
@@ -976,10 +1103,10 @@ const part = computed(() => {
       <div class="carte">
         <ListeMessages v-if="revue" key="revue" purgatoire :compte-id="compte.id" :fournisseur="compte.fournisseur" :chemin="[]"
           :version="versionListe" :envoi="retrait" @retirer="retirerUids" @annuler="annulerRetrait" />
-        <ListeMessages v-else-if="niveau && niveau.axe === 'message'" ref="refListe" key="liste" :compte-id="compte.id" :fournisseur="compte.fournisseur" :chemin="filtres(chemin)" :boite="boite" :lecture="lecture" :recherche="recherche" :texte="texte"
-          :choisi="choix?.uid || 0" :version="versionListe" :envoi="envoi" :raccourcis="raccourcis" @choisir="choisirMessage" @envoyer="envoyerUids" @annuler="annulerEnvoi" @actions="ouvrirMenu" @action="agirDirect" />
-        <ListeBlocs v-else-if="affiche && blocsEnListe" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="toucher" @entrer="entrer" />
-        <CarteCanvas v-else-if="affiche" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="toucher" @entrer="entrer" @taille="aire = $event" />
+        <ListeMessages v-else-if="niveau && niveau.axe === 'message'" ref="refListe" key="liste" :compte-id="compte.id" :fournisseur="compte.fournisseur" :chemin="filtres(chemin)" :boite="boite" :lecture="lecture" :recherche="recherche" :texte="texte" :libelle="libelle"
+          :choisi="choix?.uid || 0" :version="versionListe" :envoi="envoi" :raccourcis="raccourcis" :sans-envoi="enRebut" @choisir="choisirMessage" @envoyer="envoyerUids" @annuler="annulerEnvoi" @actions="ouvrirMenu" @action="agirDirect" />
+        <ListeBlocs v-else-if="affiche && blocsEnListe" :sans-envoi="enRebut" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="toucher" @entrer="entrer" />
+        <CarteCanvas v-else-if="affiche" :sans-envoi="enRebut" :par-rang="chemin.length > 0" :niveau="affiche" :metrique="metrique" :choisi="choix?.cle || ''" :choisis="clesSelection" @choisir="toucher" @entrer="entrer" @taille="aire = $event" />
       </div>
       <!-- Ecran etroit : la bande decrit le bloc choisi (ou le niveau) et porte
            ce que le panneau de droite offre sur un ecran large. -->
@@ -1011,11 +1138,11 @@ const part = computed(() => {
       :adresse="compte.adresse" :fournisseur="compte.fournisseur" :compte-id="compte.id" :uid="choix?.message ? choix.uid : 0" :demande-apercu="demandeApercu" :teinte="teinteDetail" :envoyable="envoyable" :cumul="cumulSelection" @envoyer="envoyerChoix" />
     <MenuContextuel v-if="menu" :x="menu.x" :y="menu.y" :titre="titreMenu" :entrees="entreesMenu" @choisir="choisirAction" @fermer="menu = null" />
     <ActionsMessages v-if="actions" :key="actions.type + actions.uids.length + ':' + actions.uids[0]" :compte-id="compte.id" :type="actions.type" :uids="actions.uids" @fermer="actions = null" @change="apresActions" />
-    <SignalementMessages v-if="signalement" :key="'sig' + signalement.uids.length + ':' + signalement.uids[0]" :compte-id="compte.id" :uids="signalement.uids" :ecrit="microsoft"
+    <SignalementMessages v-if="signalement" :key="'sig' + signalement.uids.length + ':' + signalement.uids[0]" :compte-id="compte.id" :uids="signalement.uids" :ecrit="indesirables"
       @fermer="signalement = null" @change="apresActions" @reglages="signalement = null; ouvrirAdministration('signalspam')" />
     <Administration v-if="administration" :synchro-auto="etat.synchroAuto" :onglet="ongletAdmin" @fermer="administration = false" @change="emit('recharger')" />
     <VidageIndesirables v-if="vidage" :key="vidage" :compte-id="compte.id" :role="vidage" @fermer="vidage = ''" @change="apresActions" />
-    <EcranLettres v-if="lettres" :compte-id="compte.id" :onglet="lettres" @fermer="lettres = ''" @change="apresActions" />
+    <EcranLettres v-if="lettres" :compte-id="compte.id" :onglet="lettres" :ecrit="indesirables" @fermer="lettres = ''" @change="apresActions" />
   </div>
 </template>
 
@@ -1076,6 +1203,9 @@ main { flex: 1 1 auto; min-width: 0; padding: 16px 24px 24px; box-sizing: border
 .ariane button { border: 0; background: transparent; padding: 0; color: var(--sec); font-size: 14px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ariane button.courant { color: var(--txt); font-weight: 500; opacity: 1; }
 .ariane button:disabled { cursor: default; }
+/* Croix qui retire le filtre par libelle, apres la racine du fil. */
+.ariane .retirer-libelle { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: -4px; border-radius: 6px; color: var(--sec); overflow: visible; }
+.ariane .retirer-libelle:hover { background: var(--releve); color: var(--txt); }
 .sep { color: var(--muet); }
 .retour { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--sec); font-size: 14px; }
 .retour:hover { background: var(--releve); color: var(--txt); }
@@ -1130,6 +1260,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 500; }
 :root[data-etroit] .envoi { order: 6; flex: 1 1 100%; justify-content: space-between; }
 :root[data-etroit] .ariane { gap: 4px 8px; }
 :root[data-etroit] .ariane button { max-width: 62vw; min-height: 32px; }
+:root[data-etroit] .ariane .retirer-libelle { width: 32px; height: 32px; }
 :root[data-etroit] .retour { min-height: 40px; }
 :root[data-etroit] .annuler { min-height: 40px; }
 :root[data-etroit] .avis { flex-wrap: wrap; }

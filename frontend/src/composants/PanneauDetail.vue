@@ -16,7 +16,7 @@ const props = defineProps({
   sousTitre: { type: String, default: '' },
   part: { type: Number, default: 0 }, // part du total du niveau parent (0 : non affichee)
   adresse: { type: String, default: '' },
-  fournisseur: { type: String, default: 'gmail' }, // autre que 'gmail' : dossier au lieu de la categorie et des libelles, pas de lien Gmail
+  fournisseur: { type: String, default: 'gmail' }, // autre que 'gmail' : dossier au lieu de la categorie et des libelles, pas de lien Gmail (l'apercu du message est propose a tous)
   compteId: { type: String, default: '' },
   uid: { type: Number, default: 0 }, // message choisi (0 : aucun) ; boite Outlook : son apercu se lit a la demande
   demandeApercu: { type: Number, default: 0 }, // change quand le menu des actions demande l'apercu
@@ -95,7 +95,7 @@ function ouvrirDansGmail() {
           </template>
         </dl>
         <button v-if="!microsoft" type="button" class="btn btn-secondaire" @click="ouvrirDansGmail">{{ t('detail.ouvrirGmail') }}</button>
-        <ApercuMessage v-else-if="compteId && uid" :compte-id="compteId" :uid="uid" :demande="demandeApercu" />
+        <ApercuMessage v-if="compteId && uid" :compte-id="compteId" :uid="uid" :demande="demandeApercu" />
       </section>
 
       <section v-if="!detail.message && annees.length > 1" class="annees">

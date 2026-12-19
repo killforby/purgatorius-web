@@ -1,5 +1,6 @@
 <script setup>
-// Apercu d'un message d'une boite Outlook : son texte et la liste de ses
+// Apercu d'un message de la boite affichee (Outlook, autre boite IMAP ou
+// Gmail) : son texte et la liste de ses
 // pieces jointes, lus dans la boite a la demande. Texte seul : ni image, ni
 // lien, ni mise en forme (rien n'appelle l'exterieur). Lecture seule : le
 // message n'est pas marque comme lu, aucune piece jointe n'est telechargee,
@@ -11,7 +12,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { ApercuMessageOutlook } from '../../wailsjs/go/app/App';
 import { t } from '../i18n.js';
-import { courant } from '../fournisseurs.js';
+import { courant, tf } from '../fournisseurs.js';
 import { fmtNombre, fmtTaille } from '../format.js';
 import { texteErreurSynchro } from '../erreurs.js';
 
@@ -33,9 +34,9 @@ let minuterie = 0;
 
 function texteErreur(r) {
   if (r.code === 'apercu_absent') return t('apercu.absent');
-  if (r.code === 'numerotation') return t('apercu.numerotation');
+  if (r.code === 'numerotation') return tf('apercu.numerotation');
   if (r.code === 'ms_limite') return t('apercu.limite');
-  return texteErreurSynchro(courant.fournisseur === 'imap' ? courant : { fournisseur: 'microsoft' }, r.code, r.detail);
+  return texteErreurSynchro(courant, r.code, r.detail);
 }
 
 async function charger() {

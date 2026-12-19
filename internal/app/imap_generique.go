@@ -330,13 +330,19 @@ func (a *App) optionsEcriture(c comptes.Compte) synchro.OptionsDossiers {
 // serveur du compte. LectureSeule : aucune ecriture n'est possible avec ces
 // options (voir optionsEcriture).
 func (a *App) optionsIMAP(c comptes.Compte) synchro.OptionsDossiers {
-	return synchro.OptionsDossiers{
+	opt := synchro.OptionsDossiers{
 		Adresse: c.Adresse, Identifiant: c.IdentifiantIMAP(), Hote: c.Hote, Port: c.Port,
-		MotDePasse: func(context.Context) (string, error) {
-			return secrets.Lire(secrets.Cle{ID: c.ID, Adresse: c.Adresse})
-		},
-		Connecter: a.connecterIMAP, Classer: generique.Classer(c.Hote), LectureSeule: true,
+		MotDePasse: func(context.Context) (string, error) { return motDePasseBoite(c) },
+		Connecter:  a.connecterIMAP, Classer: generique.Classer(c.Hote), LectureSeule: true,
 	}
+	if c.Rebut {
+		// Vue « spam et corbeille » d'un compte Gmail : ces deux dossiers
+		// seulement (gmail_rebut.go), et la session ouverte comme celle de
+		// la synchro du compte.
+		opt.Classer = classerRebut
+		opt.MotDePasseGmail = true
+	}
+	return opt
 }
 
 // lectureIMAP : synchro d'une boite IMAP generique, dossier par dossier.
@@ -347,8 +353,10 @@ func (a *App) lectureIMAP(c comptes.Compte) lecture {
 	return lecture{
 		lancer: func(ctx context.Context, cc *cache.Cache, _ func() error, rappel func(synchro.Progression)) (synchro.Bilan, error) {
 			opt := a.optionsIMAP(c)
-			opt.Inventaire = func(dossiers []microsoft.Dossier, capacites []string) {
-				a.noterEcrituresIMAP(c.ID, generique.EcrituresPossibles(dossiers, capacites))
+			if !c.Rebut {
+				opt.Inventaire = func(dossiers []microsoft.Dossier, capacites []string) {
+					a.noterEcrituresIMAP(c.ID, generique.EcrituresPossibles(dossiers, capacites))
+				}
 			}
 			return synchro.LancerDossiers(ctx, cc, opt, rappel)
 		},
@@ -361,8 +369,19 @@ func (a *App) lectureIMAP(c comptes.Compte) lecture {
 // boite a dossiers du compte, Outlook ou IMAP generique. frais : jeton d'acces
 // neuf (Outlook seulement).
 func (a *App) optionsLecture(c comptes.Compte, frais bool) synchro.OptionsDossiers {
-	if c.Fournisseur() == comptes.FournisseurIMAP {
+	switch c.Fournisseur() {
+	case comptes.FournisseurIMAP:
 		return a.optionsIMAP(c)
+	case comptes.FournisseurGmail:
+		// Le mot de passe d'application ne part que vers le serveur de Gmail
+		// (Hote laisse vide), et rien ne s'ecrit avec ces options.
+		return synchro.OptionsDossiers{
+			Adresse: c.Adresse, Gmail: true, LectureSeule: true,
+			MotDePasse: func(context.Context) (string, error) {
+				return secrets.Lire(secrets.Cle{ID: c.ID, Adresse: c.Adresse})
+			},
+			Connecter: a.connecterIMAP,
+		}
 	}
 	return synchro.OptionsDossiers{
 		Adresse:   c.Adresse,
@@ -371,12 +390,37 @@ func (a *App) optionsLecture(c comptes.Compte, frais bool) synchro.OptionsDossie
 	}
 }
 
-// codeLecture classe une erreur de lecture de la boite a dossiers du compte.
+// codeLecture classe une erreur de lecture de la boite du compte.
 func (a *App) codeLecture(c comptes.Compte, err error) string {
-	if c.Fournisseur() == comptes.FournisseurIMAP {
+	switch c.Fournisseur() {
+	case comptes.FournisseurIMAP:
 		return codeErreurIMAP(err)
+	case comptes.FournisseurGmail:
+		return synchro.CodeErreur(err)
 	}
 	return a.lectureMicrosoft(c).code(err)
+}
+
+// desinscriptionOuverte : la desinscription et le suivi des lettres
+// d'information sont proposes pour la boite de ce compte. Ils ne font que
+// lire la boite : une boite Gmail les a, comme une boite Outlook ; une boite
+// IMAP generique les a avec ses ecritures (ecrituresOuvertes).
+func desinscriptionOuverte(c comptes.Compte) bool {
+	return c.Fournisseur() == comptes.FournisseurGmail || ecrituresOuvertes(c)
+}
+
+// compteALettres rend le compte s'il existe et que la desinscription y est
+// proposee (desinscriptionOuverte).
+func compteALettres(id string) (comptes.Compte, error) {
+	r, err := comptes.Lire()
+	if err != nil {
+		return comptes.Compte{}, err
+	}
+	c, ok := r.Compte(id)
+	if !ok || !desinscriptionOuverte(*c) {
+		return comptes.Compte{}, errors.New("compte inconnu")
+	}
+	return *c, nil
 }
 
 // jetonRenouvelable : apres un refus d'authentification, un nouvel essai avec

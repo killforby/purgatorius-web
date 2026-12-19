@@ -341,7 +341,7 @@ func TestLettresParLot(t *testing.T) {
 }
 
 // Un compte Gmail n'a pas d'ecran « Newsletters ».
-func TestLettresRefuseGmail(t *testing.T) {
+func TestLettresGmailBoiteVide(t *testing.T) {
 	a := NewApp()
 	b := &imaptest.Boite{UIDValidity: 1}
 	a.connecterIMAP = func(ctx context.Context) (*imap.Client, error) { return b.Connecter(t), nil }
@@ -356,17 +356,19 @@ func TestLettresRefuseGmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.SupprimerCompte(cv.ID) })
-	if _, err := a.LettresOutlook(cv.ID); err == nil {
-		t.Fatal("lettres d'un compte Gmail rendues")
+	// Le suivi des lettres est ouvert a Gmail. Boite vide ici : aucun
+	// expediteur, et un expediteur inconnu ne declenche rien.
+	if e, err := a.LettresOutlook(cv.ID); err != nil || len(e.Lignes) != 0 {
+		t.Fatalf("lettres d'un compte Gmail vide : %+v %v", e, err)
 	}
-	if an := a.AnalyserLettresOutlook(cv.ID); an.OK {
-		t.Fatalf("analyse d'un compte Gmail : %+v", an)
+	if an := a.AnalyserLettresOutlook(cv.ID); !an.OK || an.Lus != 0 {
+		t.Fatalf("analyse d'un compte Gmail vide : %+v", an)
 	}
-	if res := a.SeDesinscrireLettresOutlook(cv.ID, []string{"x@y.example"}); len(res) != 1 || res[0].OK || res[0].Code != "lecture" {
-		t.Fatalf("desinscription sur un compte Gmail : %+v", res)
+	if res := a.SeDesinscrireLettresOutlook(cv.ID, []string{"x@y.example"}); len(res) != 1 || res[0].OK || res[0].Code != "change" {
+		t.Fatalf("desinscription sur un compte Gmail vide : %+v", res)
 	}
-	if r := a.OuvrirLienLettreOutlook(cv.ID, "x@y.example"); r.OK || r.Code != "lecture" {
-		t.Fatalf("visite sur un compte Gmail : %+v", r)
+	if r := a.OuvrirLienLettreOutlook(cv.ID, "x@y.example"); r.OK || r.Code != "change" {
+		t.Fatalf("visite sur un compte Gmail vide : %+v", r)
 	}
 	if sorties != 0 {
 		t.Fatalf("%d demandes ou visites pour un compte Gmail", sorties)

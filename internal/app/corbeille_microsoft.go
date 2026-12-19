@@ -79,6 +79,32 @@ func (a *App) DossiersOutlook(id, boite, lecture string, m cache.Mots) ([]cache.
 	return c.ListeDossiers(boite, lecture, m)
 }
 
+// LibellesGmail liste les libelles d'une boite Gmail avec ce que la carte en
+// montre (memes filtres boite, lecture et recherche) : la liste du flanc,
+// l'equivalent pour Gmail de la liste des dossiers. Le libelle choisi se
+// passe ensuite dans le filtre des requetes (cache.Mots.Libelle). Liste vide
+// pour une boite qui n'est pas une boite Gmail : ses libelles ne sont que le
+// reflet de ses dossiers.
+func (a *App) LibellesGmail(id, boite, lecture string, m cache.Mots) ([]cache.LigneLibelle, error) {
+	r, err := comptes.Lire()
+	if err != nil {
+		return nil, err
+	}
+	compte, ok := r.Compte(id)
+	if !ok {
+		return nil, errors.New("compte inconnu")
+	}
+	if compte.Fournisseur() != comptes.FournisseurGmail {
+		return []cache.LigneLibelle{}, nil
+	}
+	c, err := a.lecteur(id)
+	if err != nil {
+		return nil, err
+	}
+	a.joindreRecherche(id, &m)
+	return c.ListeLibelles(boite, lecture, m)
+}
+
 // MettreALaCorbeilleOutlook deplace vers la corbeille de la boite les
 // messages du Purgatoire qui se trouvent dans les dossiers coches. attendu :
 // leur nombre affiche (sinon rien ne part, code « ecart »). Rien n'est
@@ -183,8 +209,11 @@ func (a *App) ecritureOutlook(id string, action string, lancer func(context.Cont
 	if err != nil {
 		return ResultatCorbeille{Code: synchro.ErreurAutre, Detail: err.Error()}
 	}
-	c, ok := r.Compte(id)
-	if !ok || !ecrituresOuvertes(*c) {
+	// Vue : un compte enregistre, ou la vue « spam et corbeille » d'un compte
+	// Gmail, a laquelle seuls ses deux vidages sont ouverts
+	// (gmail_ecritures.go).
+	compte, ok := r.Vue(id)
+	if !ok || !(ecrituresOuvertes(compte) || vidageOuvert(compte, action)) {
 		return ResultatCorbeille{Code: synchro.ErreurAutre, Detail: "compte Microsoft inconnu"}
 	}
 	cc, err := a.ouvrirCache(id)
@@ -194,8 +223,10 @@ func (a *App) ecritureOutlook(id string, action string, lancer func(context.Cont
 	defer cc.Fermer()
 
 	debut := time.Now()
-	compte := *c
 	opt := a.optionsEcriture(compte)
+	if compte.Rebut {
+		opt = a.optionsVidageRebut(compte)
+	}
 	b, err := lancer(a.contexte(), cc, opt, func(etape string, faits, total int) {
 		p := ProgressionCorbeille{Compte: id, Etape: etape, Faits: faits, Total: total, Action: actionDeProgression(action)}
 		a.mu.Lock()

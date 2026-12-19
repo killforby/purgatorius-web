@@ -121,13 +121,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="voile" @pointerdown.self="fermer">
     <div ref="boite" class="fenetre" role="dialog" aria-modal="true" aria-labelledby="titre-vidage" tabindex="-1" :aria-busy="occupe">
-      <h2 id="titre-vidage">{{ t(cle('titre')) }}</h2>
+      <h2 id="titre-vidage">{{ tf(cle('titre')) }}</h2>
       <div class="contenu">
-        <p v-if="etat === 'chargement'" class="aide" role="status">{{ t(cle('lecture')) }}</p>
+        <p v-if="etat === 'chargement'" class="aide" role="status">{{ tf(cle('lecture')) }}</p>
         <template v-else-if="apercu && etat === 'pret'">
           <p v-if="change" class="erreur" role="alert">{{ t('vidageInd.change') }}</p>
           <template v-if="apercu.nombre">
-            <p class="question">{{ t(cle(apercu.nombre > 1 ? 'question' : 'question1'), { n: fmtNombre(apercu.nombre), taille: fmtTaille(apercu.taille) }) }}</p>
+            <p class="question">{{ tf(cle(apercu.nombre > 1 ? 'question' : 'question1'), { n: fmtNombre(apercu.nombre), taille: fmtTaille(apercu.taille) }) }}</p>
             <p class="avertissement" role="note">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9.5 16.5h-19z" /><path d="M12 10v4.5" /><path d="M12 17.2v.3" /></svg>
               <span><strong>{{ t('vidageInd.avertissementTitre') }}</strong> {{ t(cle(apercu.nombre > 1 ? 'avertissement' : 'avertissement1')) }}</span>
@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
               <li>{{ t('vidageInd.noteSynchro') }}</li>
             </ul>
           </template>
-          <p v-else class="question">{{ t(cle('vide')) }}</p>
+          <p v-else class="question">{{ tf(cle('vide')) }}</p>
         </template>
         <p v-else-if="etat === 'encours'" class="aide" role="status">{{ texteAvancement }}</p>
         <template v-else-if="etat === 'fait' && bilan">
